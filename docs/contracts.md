@@ -107,6 +107,7 @@ rule: "…"                         # правило словами; для sema
 params: {…}                       # параметры типа проверки
                                   #   date_range: bounds, end_before_start, end_after_term (правило 6)
                                   #   absent: filled | match | mismatch | review (правило 8)
+                                  #   pack: имя смыслового пакета (правило 9)
                                   #   filled (shape: party): legal_forms, foreign_forms, party (правило 7)
 if_empty: mismatch                # match | mismatch | skip | review
 comments:                         # шаблоны: {reference}, {entry}, {amount}, {limit}, {policy_start}, {policy_end}
@@ -159,6 +160,12 @@ clarify: […]                      # что уточнить у ФСЦ
    пункта `clause` в профиле не даёт `clause.absent`, а запускает ветку `absent` (проверка `filled`
    или статус). Статус и код причины — от ветки, комментарий — шаблон `absent_<исход>` или
    `absent_<статус>`, иначе обычный. При `Unbound` — как в правиле 4.
+9. **Смысловой пакет (`params.pack`, D-59).** Карточки формы с одинаковым `pack` задают вопросы
+   модели одним вызовом на декларацию: вопросы всех карточек пакета по всем перевозкам собираются в
+   один пакет к `Semantics`, ответы раздаются по местам. Каждое поле сохраняет свою строку
+   результата, код причины и комментарии. Пустое поле и ветви `conditional` решает код до вопроса.
+   Допустим только у карточки с `check: semantic` или со смысловой ветвью `conditional`. Сейчас:
+   `route` — отправление, перегрузка, назначение.
 
 ## 4. Профиль полиса
 
