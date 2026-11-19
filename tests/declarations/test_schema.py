@@ -43,3 +43,13 @@ def test_sum_gives_amount_with_currency_from_the_second_text() -> None:
         equal_to("7 492 870,00 RUB"),
         "Schema does not read the sum with the currency of the second text",
     )
+
+
+def test_other_details_keep_the_whole_text_and_give_the_sums_in_it() -> None:
+    text = "Страховая премия - 6968,37 рублей"
+    field = Fields().field("other", (text,))
+    assert_that(
+        (field.text(), field.entries(), tuple(amount.text() for amount in field.amounts())),
+        equal_to((text, (text,), ("6 968,37 RUB",))),
+        "Schema does not keep the whole text of other details with the sums in it",
+    )

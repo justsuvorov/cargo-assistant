@@ -3,7 +3,7 @@ from datetime import date
 from typing import Final, final
 
 from app.declarations.dates import Dates
-from app.declarations.sums import Sum
+from app.declarations.sums import Quoted, Sum
 from app.domain.fact import Fact
 from app.domain.money import Money
 
@@ -69,6 +69,28 @@ class Whole:
 
     def amounts(self) -> tuple[Money, ...]:
         return ()
+
+    def entries(self) -> tuple[str, ...]:
+        return (self.text(),)
+
+
+@final
+class Noted:
+    """Fact of free remarks: one whole text that also holds the sums written in it."""
+
+    __slots__ = ("_texts",)
+
+    def __init__(self, texts: tuple[str, ...]) -> None:
+        self._texts: Final = texts
+
+    def text(self) -> str:
+        return Joined(self._texts).text()
+
+    def dates(self) -> tuple[date, ...]:
+        return ()
+
+    def amounts(self) -> tuple[Money, ...]:
+        return Quoted(self.text()).amounts()
 
     def entries(self) -> tuple[str, ...]:
         return (self.text(),)
