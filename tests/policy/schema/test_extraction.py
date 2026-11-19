@@ -117,3 +117,30 @@ def test_reading_gives_a_closed_schema_to_the_provider() -> None:
         equal_to(False),
         "Reading does not give a closed schema to the provider",
     )
+
+
+def test_passage_accepts_the_keys_of_the_beneficiary_and_the_premium_rate() -> None:
+    key = random.choice(("beneficiary_named", "beneficiary_open", "premium_rate"))
+    assert_that(
+        Passage.model_validate(
+            {"key": key, "point": "", "text": "", "dates": [], "amounts": [], "entries": []}
+        ).key,
+        equal_to(key),
+        "Passage does not accept the keys of the beneficiary and the premium rate",
+    )
+
+
+def test_passage_rejects_the_term_extension_that_no_card_asks_for() -> None:
+    body = {
+        "key": "term_extension",
+        "point": "",
+        "text": "",
+        "dates": [],
+        "amounts": [],
+        "entries": [],
+    }
+    assert_that(
+        lambda: Passage.model_validate(body),
+        raises(ValidationError),
+        "Passage does not reject the term extension that no card asks for",
+    )

@@ -18,6 +18,7 @@ from app.rules.filled import Parts, Party
 from app.rules.fork import Condition, Flag, Fork, Mixed
 from app.rules.fuzzy import Fuzzy
 from app.rules.modes import Conveyance, Modes
+from app.rules.pack import Column, Lane, Share
 from app.rules.probe import (
     Accepted,
     Constant,
@@ -28,7 +29,7 @@ from app.rules.probe import (
     Measure,
     Probe,
 )
-from app.rules.rows import Rowwise
+from app.rules.rows import Check
 from app.rules.semantic import Asking
 from app.rules.window import Ordered, Window
 from app.rules.wording import PLACEHOLDERS, Comments
@@ -87,6 +88,7 @@ class Params(BaseModel):
     otherwise: str = Attribute(default="", alias="else")
     then_if_empty: Literal["", "match", "mismatch", "review"] = ""
     absent: Literal["", "filled", "match", "mismatch", "review"] = ""
+    pack: str = ""
 
 
 class Spec(BaseModel):
@@ -168,6 +170,11 @@ class Spec(BaseModel):
                 and bool({self.params.then, self.params.otherwise} - _BRANCHES),
             ),
             (
+                "pack бывает только у карточки со смысловой проверкой",
+                bool(self.params.pack)
+                and "semantic" not in {self.check, self.params.then, self.params.otherwise},
+            ),
+            (
                 "shape party требует legal_forms",
                 self.params.shape == "party" and not self.params.legal_forms,
             ),
@@ -194,12 +201,24 @@ class Spec(BaseModel):
     def order(self, form: str) -> int:
         return self.forms[form].order
 
+    def pack(self) -> str:
+        return self.params.pack
+
     def card(self, specs: Mapping[str, "Spec"], semantics: Semantics) -> Card:
+        return self._ruled(self.lane(specs).check(semantics))
+
+    def shared(self, pack: Check) -> Card:
+        return self._ruled(Share(self.field, pack))
+
+    def lane(self, specs: Mapping[str, "Spec"]) -> Lane:
+        return Column(self.field, Doubted(self._probe(specs)), Comments(self.comments))
+
+    def _ruled(self, check: Check) -> Card:
         return Ruled(
             self.field,
             {form: place.title for form, place in self.forms.items()},
             self.subject,
-            Rowwise(self.field, Doubted(self._probe(specs)), Comments(self.comments), semantics),
+            check,
         )
 
     def _probe(self, specs: Mapping[str, "Spec"]) -> Probe:

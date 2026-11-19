@@ -1633,3 +1633,160 @@ def test_package_without_carriers_has_no_clause_of_carriers() -> None:
         equal_to({}),
         "Package without carriers does not leave the clause of carriers out",
     )
+
+
+def test_takes_the_named_beneficiary_with_its_name_in_the_entries() -> None:
+    name = f"ООО «{uuid.uuid4().hex}»"
+    assert_that(
+        Extraction(
+            Bundle(Sheet(f"3. Выгодоприобретатель: {name}")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage(
+                            "beneficiary_named", "3", f"Выгодоприобретатель: {name}", entries=[name]
+                        )
+                    )
+                }
+            ),
+        )
+        .profile()
+        .clauses["beneficiary_named"][0]
+        .entries,
+        equal_to((name,)),
+        "Named beneficiary does not keep its name in the entries",
+    )
+
+
+def test_takes_the_beneficiary_appointed_by_the_insurer_in_each_declaration() -> None:
+    text = (
+        "Выгодоприобретатель может назначаться Страхователем отдельно по каждой застрахованной "
+        "партии груза и указывается в Декларации об отгрузке"
+    )
+    assert_that(
+        Extraction(
+            Bundle(Sheet(f"3. {text}.")),
+            FakeModel({"profile.policy": reading(passage("beneficiary_open", "3", text))}),
+        )
+        .profile()
+        .clauses["beneficiary_open"][0]
+        .text,
+        equal_to(text),
+        "Beneficiary appointed in each declaration is not taken into the profile",
+    )
+
+
+def test_takes_the_premium_rate_with_the_rate_in_the_entries() -> None:
+    rate = f"0,{random.randint(10, 99)}%"
+    assert_that(
+        Extraction(
+            Bundle(Sheet(f"11. Ставка страховой премии: {rate[:-1]} % от страховой суммы.")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage("premium_rate", "11", "Ставка страховой премии", entries=[rate])
+                    )
+                }
+            ),
+        )
+        .profile()
+        .clauses["premium_rate"][0]
+        .entries,
+        equal_to((rate,)),
+        "Premium rate does not keep its rate in the entries",
+    )
+
+
+def test_drops_a_premium_rate_that_the_document_does_not_hold() -> None:
+    assert_that(
+        Extraction(
+            Bundle(Sheet("11. Ставка страховой премии: 0,05 % от страховой суммы.")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage("premium_rate", "11", "Ставка страховой премии", entries=["0,5%"])
+                    )
+                }
+            ),
+        )
+        .profile()
+        .clauses["premium_rate"][0]
+        .entries,
+        empty(),
+        "Premium rate that the document does not hold is not dropped",
+    )
+
+
+def test_records_a_beneficiary_name_that_the_document_does_not_hold() -> None:
+    assert_that(
+        Extraction(
+            Bundle(Sheet("3. Выгодоприобретатель: ООО «Альфа»")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage(
+                            "beneficiary_named",
+                            "3",
+                            "Выгодоприобретатель: ООО «Альфа»",
+                            entries=["ООО «Бета»"],
+                        )
+                    )
+                }
+            ),
+        )
+        .profile()
+        .problems[0],
+        equal_to(
+            "Файл ГП: позиция «ООО «Бета»» условия beneficiary_named не найдена в тексте "
+            "документа и отброшена"
+        ),
+        "Beneficiary name that the document does not hold is not recorded in problems",
+    )
+
+
+def test_keeps_the_entries_of_other_clauses_as_the_model_gave_them() -> None:
+    entry = uuid.uuid4().hex
+    assert_that(
+        Extraction(
+            Bundle(Sheet("5. Объект страхования: грузы")),
+            FakeModel(
+                {"profile.policy": reading(passage("object", "5", "грузы", entries=[entry]))}
+            ),
+        )
+        .profile()
+        .clauses["object"][0]
+        .entries,
+        equal_to((entry,)),
+        "Entries of a clause without a quoted value are not kept as the model gave them",
+    )
+
+
+def test_tells_the_model_about_the_beneficiary_and_the_premium_rate() -> None:
+    backend = Scripted([reading()])
+    Extraction(Bundle(Sheet("Полис")), Strict(backend, Route("vsk", "m"), Memory(), 5.0)).profile()
+    text = backend.conversations[0][0].text()
+    assert_that(
+        tuple(
+            key for key in ("beneficiary_named", "beneficiary_open", "premium_rate") if key in text
+        ),
+        equal_to(("beneficiary_named", "beneficiary_open", "premium_rate")),
+        "Model is not told about the named beneficiary, the open beneficiary and the premium rate",
+    )
+
+
+def test_names_the_version_of_its_prompt() -> None:
+    assert_that(
+        Extraction(Bundle(Sheet("Полис")), FakeModel({})).version(),
+        equal_to("profile-2"),
+        "Extraction does not name the version of its prompt",
+    )
+
+
+def test_does_not_ask_the_model_for_the_term_extension() -> None:
+    backend = Scripted([reading()])
+    Extraction(Bundle(Sheet("Полис")), Strict(backend, Route("vsk", "m"), Memory(), 5.0)).profile()
+    assert_that(
+        "term_extension" in backend.conversations[0][0].text(),
+        equal_to(False),
+        "Model is still asked for the term extension that no card needs",
+    )

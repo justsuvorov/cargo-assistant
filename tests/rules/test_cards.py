@@ -260,8 +260,9 @@ def _calls(count: int) -> int:
         "psg",
         tuple(_row(random.choice(("Бумага", "Мех")), "Авто", "") for _ in range(count)),
     )
+    policy = _policy()
     for card in Cards(_folder(), oracle).cards("psg"):
-        card.verdicts(paper, _policy())
+        card.verdicts(paper, policy)
     return len(oracle.batches)
 
 
@@ -278,8 +279,54 @@ def _party(field: str, text: str) -> tuple[str, str]:
 def test_model_calls_do_not_grow_with_rows() -> None:
     assert_that(
         (_calls(2), _calls(40)),
-        equal_to((3, 3)),
-        "Cards does not keep one model call per semantic card whatever the number of rows",
+        equal_to((2, 2)),
+        "Cards does not keep one model call per semantic pack whatever the number of rows",
+    )
+
+
+def _route(transport: str) -> tuple[tuple[str, ...], ...]:
+    oracle = Oracle(Match())
+    paper = Paper("17", "psg", (_row("Бумага", transport, "г. Третий"),))
+    policy = _policy()
+    for card in Cards(_folder(), oracle).cards("psg"):
+        card.verdicts(paper, policy)
+    return tuple(
+        tuple(sorted({question.place().field() for question in batch})) for batch in oracle.batches
+    )
+
+
+def test_route_points_are_judged_in_one_batch_whatever_the_carriage() -> None:
+    assert_that(
+        (_route("Авто"), _route("Авто+авиа+авто")),
+        equal_to(
+            (
+                (("cargo",), ("departure", "destination", "transshipment")),
+                (("cargo",), ("departure", "destination", "transshipment")),
+            )
+        ),
+        "Cards does not judge the departure, transshipment and destination in one batch",
+    )
+
+
+def test_each_route_point_keeps_its_own_code() -> None:
+    paper = Paper("18", "psg", (_row("Бумага", "Авто", "г. Третий"),))
+    assert_that(
+        tuple(
+            code
+            for field in ("departure", "transshipment", "destination")
+            for code in _codes(paper, _policy(), field)
+        ),
+        equal_to(("departure.judged", "transshipment.judged", "destination.judged")),
+        "Cards does not keep the code of its own field for each route point",
+    )
+
+
+def test_pack_of_a_card_that_never_asks_the_model_fails_loudly(tmp_path: Path) -> None:
+    folder = _card(tmp_path, "cargo", {"params": "{pack: route}"})
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError, "pack"),
+        "Cards does not refuse a semantic pack on a card without a semantic check",
     )
 
 
@@ -298,7 +345,7 @@ def test_mixed_carriage_without_transshipment_is_a_mismatch() -> None:
 def test_road_carriage_without_transshipment_matches() -> None:
     assert_that(
         _codes(Paper("18", "psg", (_row("Бумага", "Авто", ""),)), _policy(), "transshipment"),
-        equal_to(("transshipment.otherwise",)),
+        equal_to(("transshipment.empty",)),
         "Cards does not let a road carriage skip the transshipment point",
     )
 

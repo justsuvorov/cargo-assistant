@@ -32,7 +32,7 @@ def _failure(question: Question, code: str, comment: str) -> Verdict:
 
 
 class Pack(Protocol):
-    """Distinct questions of one card that go to the model in one call."""
+    """Distinct questions of one batch that go to the model in one call."""
 
     def verdicts(self) -> tuple[Verdict, ...]: ...
 
@@ -40,8 +40,9 @@ class Pack(Protocol):
 @final
 class Errand:
     """Pack asked in one call to the model: an answer is placed at the question with its
-    number, a question without an answer and a failed call give review with their own code;
-    the call is written to the journal with its card, number of questions and outcome."""
+    number under the code of the field of that question, a question without an answer and a
+    failed call give review with their own code; the call is named by the fields it asks
+    about and is written to the journal with them, its number of questions and outcome."""
 
     __slots__ = ("_brief", "_journal", "_model", "_questions")
 
@@ -54,29 +55,29 @@ class Errand:
         self._brief: Final = brief
 
     def verdicts(self) -> tuple[Verdict, ...]:
-        field = self._questions[0].place().field()
+        fields = "+".join(dict.fromkeys(question.place().field() for question in self._questions))
         try:
             judgements = self._model.answer(
-                f"semantic.{field}", self._brief.messages(self._questions), Judgements
+                f"semantic.{fields}", self._brief.messages(self._questions), Judgements
             )
         except MalformedError:
             return self._failed(
-                field, "llm.invalid_json", "ответ модели не прошёл проверку по схеме"
+                fields, "llm.invalid_json", "ответ модели не прошёл проверку по схеме"
             )
         except TruncatedError:
-            return self._failed(field, "llm.truncated", "ответ модели обрезан по пределу длины")
+            return self._failed(fields, "llm.truncated", "ответ модели обрезан по пределу длины")
         except UnavailableError:
-            return self._failed(field, "llm.unavailable", "модель не ответила")
-        return self._placed(field, judgements)
+            return self._failed(fields, "llm.unavailable", "модель не ответила")
+        return self._placed(fields, judgements)
 
-    def _failed(self, field: str, code: str, comment: str) -> tuple[Verdict, ...]:
-        self._note(field, code, len(self._questions))
+    def _failed(self, fields: str, code: str, comment: str) -> tuple[Verdict, ...]:
+        self._note(fields, code, len(self._questions))
         return tuple(
             _failure(question, code, f"Смысловая проверка не выполнена: {comment}")
             for question in self._questions
         )
 
-    def _placed(self, field: str, judgements: Judgements) -> tuple[Verdict, ...]:
+    def _placed(self, fields: str, judgements: Judgements) -> tuple[Verdict, ...]:
         found: dict[int, Judgement] = {}
         for judgement in judgements.answers:
             found.setdefault(judgement.id, judgement)
@@ -84,7 +85,7 @@ class Errand:
             Ruling(
                 question.place(),
                 _STATUSES[found[index].status],
-                Cause(f"{field}.{found[index].status}", "llm"),
+                Cause(f"{question.place().field()}.{found[index].status}", "llm"),
                 Note(found[index].comment, question.clause().reference()),
             )
             if index in found
@@ -92,15 +93,15 @@ class Errand:
             for index, question in enumerate(self._questions, start=1)
         )
         self._note(
-            field,
+            fields,
             "success",
             sum(1 for index in range(1, len(self._questions) + 1) if index not in found),
         )
         return verdicts
 
-    def _note(self, field: str, outcome: str, dropped: int) -> None:
+    def _note(self, fields: str, outcome: str, dropped: int) -> None:
         self._journal.info(
-            f"Смысловая проверка поля {field}: вопросов {len(self._questions)}, "
+            f"Смысловая проверка полей {fields}: вопросов {len(self._questions)}, "
             f"исход {outcome}, без ответа {dropped}",
             0,
             0,
@@ -109,11 +110,12 @@ class Errand:
 
 @final
 class Bench:
-    """Semantic judge on the model gateway: questions are grouped by card, the same value with
-    the same clause and rule is asked once and its answer goes to every place; the distinct
-    values of a card go in at most the given number of packs of the given size, so the number
-    of calls per declaration does not grow with its rows, and values beyond them need a
-    person; all packs of all cards are asked in parallel under the semaphore of the model."""
+    """Semantic judge on the model gateway: one batch of questions, such as those of one card or
+    of one semantic pack of cards, is one task for the model; the same value of the same field
+    with the same clause and rule is asked once and its answer goes to every place; the
+    distinct values of a batch go in at most the given number of packs of the given size, so
+    the number of calls per declaration does not grow with its rows, and values beyond them
+    need a person; the packs are asked in parallel under the semaphore of the model."""
 
     __slots__ = ("_brief", "_journal", "_limits", "_model")
 
@@ -129,12 +131,9 @@ class Bench:
         first: dict[tuple[str, ...], Question] = {}
         for question in questions:
             first.setdefault(_identity(question), question)
-        cards: dict[str, list[Question]] = {}
-        for question in first.values():
-            cards.setdefault(question.place().field(), []).append(question)
+        asked = tuple(first.values())
         packs = tuple(
-            tuple(asked[start : start + self._limits[1]])
-            for asked in cards.values()
+            asked[start : start + self._limits[1]]
             for start in range(
                 0, min(len(asked), self._limits[0] * self._limits[1]), self._limits[1]
             )

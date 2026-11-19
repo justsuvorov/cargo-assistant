@@ -251,7 +251,7 @@ _EXPECTED = (
     "done",
     True,
     ["Результат проверки"],
-    [1, 1, 1],
+    [1, 2],
     (("v1", "c1", 1, "prompts-7"), True),
 )
 
@@ -260,7 +260,7 @@ def test_carries_a_russian_declaration_from_file_to_result_workbook(tmp_path: Pa
     assert_that(
         summary(tmp_path, "ru"),
         equal_to(_EXPECTED),
-        "Russian declaration does not go from file to a result workbook with three model calls",
+        "Russian declaration does not go from file to a result workbook with two model calls",
     )
 
 
@@ -268,7 +268,7 @@ def test_carries_an_english_declaration_from_file_to_result_workbook(tmp_path: P
     assert_that(
         summary(tmp_path, "en"),
         equal_to(_EXPECTED),
-        "English declaration does not go from file to a result workbook with three model calls",
+        "English declaration does not go from file to a result workbook with two model calls",
     )
 
 

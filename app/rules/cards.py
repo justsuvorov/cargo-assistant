@@ -5,6 +5,7 @@ from typing import Final, Protocol, final
 from app.domain.card import Card
 from app.domain.semantics import Semantics
 from app.rules.errors import CardError
+from app.rules.pack import Gathered
 from app.rules.schema.card import Spec, spec
 
 
@@ -19,7 +20,8 @@ class Cards:
     """Deck read from the YAML files of a folder, one card per field, drafts included.
 
     Every file is read and checked on each call, so a broken card fails loudly before any
-    declaration is checked.
+    declaration is checked. Cards that name the same semantic pack share one check, which asks
+    the semantic judge about all their fields in one batch.
     """
 
     __slots__ = ("_folder", "_semantics")
@@ -37,7 +39,16 @@ class Cards:
         if not chosen:
             raise CardError(f"В каталоге {self._folder} нет карточек для формы {form}")
         self._unique(chosen, form)
-        return tuple(each.card(specs, self._semantics) for each in chosen)
+        packs = {
+            name: Gathered(
+                tuple(each.lane(specs) for each in chosen if each.pack() == name), self._semantics
+            )
+            for name in dict.fromkeys(each.pack() for each in chosen if each.pack())
+        }
+        return tuple(
+            each.shared(packs[each.pack()]) if each.pack() else each.card(specs, self._semantics)
+            for each in chosen
+        )
 
     def _unique(self, chosen: list[Spec], form: str) -> None:
         twins = sorted(

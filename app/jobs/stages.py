@@ -167,8 +167,9 @@ class Briefed:
 class Benches:
     """Judges that put the semantic questions of a job on the model gateway: the model is built
     when a job asks for its judge and answers in the context of that request, whatever thread
-    calls it; every card gets at most the given number of packs of the given size, so a
-    process without a gateway fails only when it really needs one."""
+    calls it; every batch, that of one card or of one semantic pack of cards, gets at most the
+    given number of packs of the given size, so a process without a gateway fails only when it
+    really needs one."""
 
     __slots__ = ("_journal", "_models", "_packs", "_size")
 
