@@ -150,25 +150,34 @@ def _calls(rows: int) -> int:
     model = FakeModel(
         {
             "semantic.cargo": '{"answers": []}',
-            "semantic.departure": '{"answers": []}',
-            "semantic.destination": '{"answers": []}',
+            "semantic.departure+transshipment+destination": '{"answers": []}',
         }
     )
     paper = Paper(
         "17",
         "psg",
-        tuple(_row(uuid.uuid4().hex, "ООО «Получатель»") for _ in range(rows)),
+        tuple(
+            {
+                **_row(uuid.uuid4().hex, "ООО «Получатель»"),
+                "transport": ("Авто+авиа",),
+                "departure": (random.choice(("г. Первый", "г. Второй", "Port A")),),
+                "transshipment": (random.choice(("г. Третий", "Airport B")),),
+                "destination": (random.choice(("г. Четвёртый", "г. Пятый")),),
+            }
+            for _ in range(rows)
+        ),
     )
+    policy = _policy()
     for card in Cards(_folder(), Bench(model, _journal(), 1, 100)).cards("psg"):
-        card.verdicts(paper, _policy())
+        card.verdicts(paper, policy)
     return model.count()
 
 
-def test_makes_one_model_call_per_semantic_card_whatever_the_number_of_rows() -> None:
+def test_makes_two_model_calls_for_cargo_and_route_whatever_the_number_of_rows() -> None:
     assert_that(
         (_calls(2), _calls(random.randint(40, 80))),
-        equal_to((3, 3)),
-        "Bench does not keep one model call per semantic card and declaration",
+        equal_to((2, 2)),
+        "Bench does not keep one call for cargo and one for the route of a declaration",
     )
 
 
@@ -271,40 +280,84 @@ def test_value_the_model_left_without_answer_gives_review() -> None:
     )
 
 
-def test_one_failed_card_leaves_other_cards_judged() -> None:
-    verdicts = Bench(
+def test_asks_the_fields_of_one_batch_in_one_call_with_the_code_of_each_field() -> None:
+    model = Recording(
         FakeModel(
-            {"semantic.cargo": '{"answers": 1}', "semantic.departure": _answers((1, "match"))}
-        ),
-        _journal(),
-        1,
-        100,
-    ).verdicts((_question(1, "cargo", "мех"), _question(1, "departure", "Москва")))
-    assert_that(
-        tuple(verdict.reason().code() for verdict in verdicts),
-        equal_to(("llm.invalid_json", "departure.match")),
-        "Bench does not keep judging other cards after one card failed",
-    )
-
-
-def test_asks_cards_in_parallel() -> None:
-    model = Meeting(3)
-    Bench(model, _journal(), 1, 100).verdicts(
-        tuple(
-            _question(1, field, uuid.uuid4().hex) for field in ("cargo", "departure", "destination")
+            {
+                "semantic.departure+transshipment+destination": _answers(
+                    (1, "match"), (2, "review"), (3, "mismatch")
+                )
+            }
         )
     )
-    assert_that(model.met, only_contains(True), "Bench does not ask the cards in parallel")
+    verdicts = Bench(model, _journal(), 1, 100).verdicts(
+        (
+            _question(1, "departure", "Москва"),
+            _question(1, "transshipment", "Баку"),
+            _question(1, "destination", "Донецк"),
+        )
+    )
+    assert_that(
+        (len(model.asked), tuple(verdict.reason().code() for verdict in verdicts)),
+        equal_to((1, ("departure.match", "transshipment.review", "destination.mismatch"))),
+        "Bench does not ask one batch of several fields in one call with the code of each field",
+    )
+
+
+def test_asks_the_packs_of_a_batch_in_parallel() -> None:
+    model = Meeting(3)
+    Bench(model, _journal(), 3, 1).verdicts(
+        tuple(_question(row, "cargo", uuid.uuid4().hex) for row in range(1, 4))
+    )
+    assert_that(model.met, only_contains(True), "Bench does not ask the packs in parallel")
 
 
 def test_shared_semaphore_limits_parallel_calls() -> None:
     model = Crowd()
-    Bench(Throttled(model, threading.BoundedSemaphore(1)), _journal(), 1, 100).verdicts(
-        tuple(
-            _question(1, field, uuid.uuid4().hex) for field in ("cargo", "departure", "destination")
-        )
+    Bench(Throttled(model, threading.BoundedSemaphore(1)), _journal(), 3, 1).verdicts(
+        tuple(_question(row, "cargo", uuid.uuid4().hex) for row in range(1, 4))
     )
     assert_that(model.most, equal_to(1), "Bench does not respect the shared semaphore of calls")
+
+
+def test_english_route_values_go_to_the_model_as_they_are_in_the_same_call() -> None:
+    model = Recording(
+        FakeModel({"semantic.departure+destination": _answers((1, "match"), (2, "match"))})
+    )
+    paper = Paper(
+        "19",
+        "vertical",
+        (
+            {
+                "departure": ("Shanghai port, China",),
+                "destination": ("Moscow, Russia",),
+                "period": ("14.09.2026",),
+            },
+        ),
+    )
+    policy = _policy()
+    verdicts = tuple(
+        verdict
+        for card in Cards(_folder(), Bench(model, _journal(), 1, 100)).cards("vertical")
+        if card.field() in {"departure", "destination"}
+        for verdict in card.verdicts(paper, policy)
+    )
+    values = json.loads(model.asked[0][1][-1].text())["значения"]
+    assert_that(
+        (
+            len(model.asked),
+            tuple(value["значение"] for value in values),
+            tuple(verdict.reason().code() for verdict in verdicts),
+        ),
+        equal_to(
+            (
+                1,
+                ("Shanghai port, China", "Moscow, Russia"),
+                ("departure.match", "destination.match"),
+            )
+        ),
+        "Bench does not judge English route values as they are in one call",
+    )
 
 
 def _texts(beneficiary: str) -> str:
@@ -312,14 +365,14 @@ def _texts(beneficiary: str) -> str:
         FakeModel(
             {
                 "semantic.cargo": '{"answers": []}',
-                "semantic.departure": '{"answers": []}',
-                "semantic.destination": '{"answers": []}',
+                "semantic.departure+destination": '{"answers": []}',
             }
         )
     )
     paper = Paper("18", "psg", (_row("Бумага", beneficiary), _row("Мех", beneficiary)))
+    policy = _policy()
     for card in Cards(_folder(), Bench(model, _journal(), 1, 100)).cards("psg"):
-        card.verdicts(paper, _policy())
+        card.verdicts(paper, policy)
     return "\n".join(message.text() for _, messages in model.asked for message in messages)
 
 
@@ -370,13 +423,7 @@ def test_answer_cut_by_token_limit_gives_review_to_every_place_of_the_card() -> 
 
 
 def _packed(rows: int, packs: int, size: int) -> int:
-    model = FakeModel(
-        {
-            "semantic.cargo": '{"answers": []}',
-            "semantic.departure": '{"answers": []}',
-            "semantic.destination": '{"answers": []}',
-        }
-    )
+    model = FakeModel({"semantic.cargo+departure+destination": '{"answers": []}'})
     Bench(model, _journal(), packs, size).verdicts(
         tuple(
             _question(row, field, uuid.uuid4().hex)
@@ -387,13 +434,13 @@ def _packed(rows: int, packs: int, size: int) -> int:
     return model.count()
 
 
-def test_calls_stay_within_three_cards_times_packs_whatever_the_number_of_rows() -> None:
+def test_calls_stay_within_the_packs_of_a_batch_whatever_the_number_of_rows() -> None:
     packs = random.randint(1, 4)
     size = random.randint(1, 20)
     assert_that(
         max(_packed(rows, packs, size) for rows in (1, size * packs, random.randint(100, 300))),
-        less_than_or_equal_to(3 * packs),
-        "Bench does not keep its calls within three cards times the packs per card",
+        less_than_or_equal_to(packs),
+        "Bench does not keep its calls for one batch within the given number of packs",
     )
 
 

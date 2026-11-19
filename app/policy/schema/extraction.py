@@ -27,6 +27,9 @@ class Passage(BaseModel):
         "territory",
         "exclusions_territory",
         "beneficiary",
+        "beneficiary_named",
+        "beneficiary_open",
+        "premium_rate",
         "carrier_risk",
     ]
     point: str = Field(pattern=r"^(\d+(\.\d+)*\.?)?$")

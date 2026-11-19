@@ -291,8 +291,7 @@ def _route(transport: str) -> tuple[tuple[str, ...], ...]:
     for card in Cards(_folder(), oracle).cards("psg"):
         card.verdicts(paper, policy)
     return tuple(
-        tuple(sorted({question.place().field() for question in batch}))
-        for batch in oracle.batches
+        tuple(sorted({question.place().field() for question in batch})) for batch in oracle.batches
     )
 
 
