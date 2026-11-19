@@ -6,7 +6,6 @@ from pathlib import PurePosixPath
 from typing import Final, Protocol, final
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -16,7 +15,7 @@ from app.jobs.clients import Clients, Kept
 from app.jobs.database import Sessions
 from app.jobs.errors import ChoiceError, MissingWorkspaceError
 from app.jobs.inventory import Inventory
-from app.jobs.models import Declaration, Job, Policy, PolicyProfile, Workspace
+from app.jobs.models import Declaration, Job, Policy, Workspace
 from app.jobs.queue import Jobs
 from app.storage.archive import Stored
 from app.storage.disk import Storage
@@ -57,9 +56,9 @@ class Filing:
     session, and every question about a session carries the owner, so a session of another
     user does not exist for the one who asks.
 
-    The policy of a session is told by the owner and the signature of its files: the same files
-    of the same owner are one policy with one profile, built once, and a build that failed is
-    queued again by the next session.
+    Every session has a policy of its own and builds its profile anew, whatever the files were
+    before: nothing is taken from an earlier session. All declarations of the session are checked
+    by that one profile.
     """
 
     __slots__ = ("_jobs", "_notes", "_parts", "_sessions")
@@ -167,28 +166,12 @@ class Filing:
             shutil.rmtree(own, ignore_errors=True)
 
     async def _policy(self, session: AsyncSession, row: Workspace) -> Policy:
-        query = select(Policy).where(
-            Policy.owner == row.owner, Policy.package_sha == row.package_sha
-        )
-        found = await session.scalar(query)
-        if found is not None:
-            return found
         created = Policy(owner=row.owner, package_sha=row.package_sha)
-        try:
-            async with session.begin_nested():
-                session.add(created)
-        except IntegrityError:
-            return (await session.scalars(query)).one()
+        session.add(created)
+        await session.flush()
         return created
 
     async def _built(self, session: AsyncSession, policy: Policy, row: Workspace) -> None:
-        if await session.scalar(
-            select(PolicyProfile.id).where(PolicyProfile.policy_id == policy.id).limit(1)
-        ):
-            return
-        build = await session.get(Job, policy.job_id) if policy.job_id is not None else None
-        if build is not None and build.status not in {"done", "failed"}:
-            return
         policy.package_key = self._parts[1].folder(row.owner, row.id)
         policy.job_id = await self._jobs.add(session, "profile_build", {"policy_id": policy.id})
         await self._signed(session, policy.job_id, row, "")

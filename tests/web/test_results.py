@@ -257,7 +257,7 @@ def test_shows_special_conditions_of_both_files_on_the_result_page(tmp_path: Pat
     )
 
 
-def test_writes_special_conditions_with_source_and_priority_to_the_report(tmp_path: Path) -> None:
+def test_leaves_special_conditions_out_of_the_report_file(tmp_path: Path) -> None:
     application = staged(
         tmp_path,
         shared_book(tmp_path, "0000T00GR0000", "Общее условие"),
@@ -266,36 +266,21 @@ def test_writes_special_conditions_with_source_and_priority_to_the_report(tmp_pa
     )
     with TestClient(application) as client:
         data = client.get("/declarations/1/file").content
-    sheet = load_workbook(io.BytesIO(data))["Особые условия"]
     assert_that(
-        tuple(sheet.iter_rows(min_row=2, values_only=True)),
-        equal_to(
-            (
-                ("Условие клиента", "файл клиента", "выше"),
-                (
-                    "Общее условие",
-                    "общий файл fsc.xlsx, лист «ГП», строка 2",
-                    "обычный",
-                ),
-            )
-        ),
-        "Report does not list the conditions of both files with their source and priority",
+        load_workbook(io.BytesIO(data)).sheetnames,
+        equal_to(["Результат проверки"]),
+        "Report does not keep the special conditions off the result file",
     )
 
 
-def test_tells_on_the_page_and_in_the_report_why_there_are_no_conditions(tmp_path: Path) -> None:
+def test_tells_on_the_page_why_there_are_no_conditions(tmp_path: Path) -> None:
     application = run_all(tmp_path)
     with TestClient(application) as client:
         html = client.get("/declarations/1").text
-        data = client.get("/declarations/1/file").content
-    sheet = load_workbook(io.BytesIO(data))["Особые условия"]
     assert_that(
-        (
-            "путь к общему файлу особых условий не задан" in html,
-            "путь к общему файлу особых условий не задан" in str(sheet["A2"].value),
-        ),
-        equal_to((True, True)),
-        "Page and report do not tell the reasons why no special conditions were found",
+        "путь к общему файлу особых условий не задан" in html,
+        equal_to(True),
+        "Page does not tell the reasons why no special conditions were found",
     )
 
 

@@ -115,7 +115,7 @@ def test_starts_a_job_for_each_chosen_declaration_and_one_for_the_profile(tmp_pa
     )
 
 
-async def starts_twice(tmp_path: Path, *, same: bool, built: str) -> tuple[int, int]:
+async def starts_twice(tmp_path: Path, *, built: str) -> tuple[int, int]:
     database, filing = await prepare(tmp_path)
     owner = word()
     first = await filing.open(owner, "A", "Пример", folder())
@@ -123,13 +123,17 @@ async def starts_twice(tmp_path: Path, *, same: bool, built: str) -> tuple[int, 
     async with database.session() as session:
         policy = (await session.scalars(select(Policy))).one()
         if built == "profile":
-            session.add(PolicyProfile(policy_id=policy.id, version=1, body={}, status="draft"))
+            session.add(
+                PolicyProfile(
+                    policy_id=policy.id, version=1, body={}, status="approved", approved_by="x"
+                )
+            )
         if built == "failed":
             job = await session.get(Job, policy.job_id)
             assert job is not None
             job.status = "failed"
         await session.commit()
-    second = await filing.open(owner, "A", "Пример", folder() if same else folder(b"changed"))
+    second = await filing.open(owner, "A", "Пример", folder())
     await filing.start(owner, second, (_FIRST,))
     async with database.session() as session:
         policies = len((await session.scalars(select(Policy))).all())
@@ -138,37 +142,50 @@ async def starts_twice(tmp_path: Path, *, same: bool, built: str) -> tuple[int, 
     return policies, builds
 
 
-def test_takes_the_policy_of_the_same_files_and_builds_nothing_when_it_has_a_profile(
-    tmp_path: Path,
-) -> None:
+def test_builds_the_profile_of_the_same_files_again_in_the_next_session(tmp_path: Path) -> None:
     assert_that(
-        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, same=True, built="profile"), 60)),
-        equal_to((1, 1)),
-        "Same files of the same owner do not share one policy and its profile",
+        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, built="profile"), 60)),
+        equal_to((2, 2)),
+        "Next session does not build its own profile for the same files",
     )
 
 
-def test_does_not_queue_a_second_build_while_the_first_one_goes(tmp_path: Path) -> None:
+def test_builds_a_new_profile_while_the_build_of_an_earlier_session_goes(tmp_path: Path) -> None:
     assert_that(
-        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, same=True, built="none"), 60)),
-        equal_to((1, 1)),
-        "A second session queues another build of the profile that is not finished yet",
+        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, built="none"), 60)),
+        equal_to((2, 2)),
+        "Next session does not build its own profile while an earlier build goes",
     )
 
 
 def test_builds_the_profile_again_after_a_failed_build(tmp_path: Path) -> None:
     assert_that(
-        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, same=True, built="failed"), 60)),
-        equal_to((1, 2)),
+        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, built="failed"), 60)),
+        equal_to((2, 2)),
         "A failed build of the profile is not repeated by the next session",
     )
 
 
-def test_makes_another_policy_for_changed_files(tmp_path: Path) -> None:
+async def starts_two_declarations(tmp_path: Path) -> tuple[int, int, set[int | None]]:
+    database, filing = await prepare(tmp_path)
+    owner = word()
+    number = await filing.open(owner, "A", "Пример", folder())
+    await filing.start(owner, number, (_FIRST, _SECOND))
+    async with database.session() as session:
+        policies = len((await session.scalars(select(Policy))).all())
+        builds = len((await session.scalars(select(Job).where(Job.kind == "profile_build"))).all())
+        workspace = await session.get(Workspace, number)
+    await database.close()
+    assert workspace is not None
+    return policies, builds, {workspace.policy_id}
+
+
+def test_gives_all_declarations_of_a_session_one_policy_and_one_build(tmp_path: Path) -> None:
+    policies, builds, _ = asyncio.run(asyncio.wait_for(starts_two_declarations(tmp_path), 60))
     assert_that(
-        asyncio.run(asyncio.wait_for(starts_twice(tmp_path, same=False, built="profile"), 60)),
-        equal_to((2, 2)),
-        "Changed files of a policy do not make a new policy",
+        (policies, builds),
+        equal_to((1, 1)),
+        "Declarations of one session do not share one policy and one build of its profile",
     )
 
 
@@ -183,7 +200,7 @@ async def keeps_policies_of_two_owners_apart(tmp_path: Path) -> int:
     return found
 
 
-def test_keeps_policies_of_two_owners_apart_for_the_same_files(tmp_path: Path) -> None:
+def test_gives_each_owner_a_policy_for_the_same_files(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(keeps_policies_of_two_owners_apart(tmp_path), 60)),
         equal_to(2),
@@ -277,13 +294,13 @@ async def starts_at_once_on_postgres(tmp_path: Path) -> tuple[int, int, int]:
 
 @pytest.mark.postgres
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL is unset")
-def test_gives_two_sessions_started_at_once_one_policy_and_one_build_on_postgres(
+def test_gives_two_sessions_started_at_once_a_policy_and_a_build_each_on_postgres(
     tmp_path: Path,
 ) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(starts_at_once_on_postgres(tmp_path), 120)),
-        equal_to((1, 1, 2)),
-        "Two sessions started at once do not share one policy and one build of its profile",
+        equal_to((2, 2, 2)),
+        "Two sessions started at once do not each get a policy and a build of their own",
     )
 
 

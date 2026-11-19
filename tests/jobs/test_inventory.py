@@ -111,24 +111,24 @@ def declaration(path: Path) -> None:
     book.save(path)
 
 
-def test_lists_declaration_lying_in_the_folder_of_addenda(tmp_path: Path) -> None:
+def test_does_not_list_a_declaration_lying_in_the_folder_of_addenda(tmp_path: Path) -> None:
     put(tmp_path, "ГП.docx", b"policy")
     put(tmp_path, "ДС/ДС 1.docx", b"one")
-    put(tmp_path, "ДС/Приложение к ДС.xls", b"not a declaration")
     declaration(tmp_path / "ДС" / "Приложение № 1.xlsx")
+    declaration(tmp_path / "Декларации" / "508.xlsx")
     assert_that(
         Inventory(tmp_path).declarations(),
-        equal_to(("ДС/Приложение № 1.xlsx",)),
-        "Inventory does not list a declaration by its content from the folder of addenda",
+        equal_to(("Декларации/508.xlsx",)),
+        "Inventory does not leave out a declaration lying in the folder of addenda",
     )
 
 
-def test_keeps_signature_when_a_declaration_lies_in_the_folder_of_addenda(tmp_path: Path) -> None:
+def test_signs_a_spreadsheet_of_the_folder_of_addenda_as_a_policy_file(tmp_path: Path) -> None:
     put(tmp_path, "ГП.docx", b"policy")
     before = Inventory(tmp_path).signature()
     declaration(tmp_path / "ДС" / "Приложение.xlsx")
     assert_that(
-        Inventory(tmp_path).signature(),
-        equal_to(before),
-        "A declaration of the folder of addenda does not leave the signature unchanged",
+        Inventory(tmp_path).signature() != before,
+        equal_to(True),
+        "Signature does not count a spreadsheet of the folder of addenda as a policy file",
     )

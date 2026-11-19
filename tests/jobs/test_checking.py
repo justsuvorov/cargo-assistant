@@ -250,7 +250,7 @@ def summary(folder: Path, make: str) -> tuple[object, ...]:
 _EXPECTED = (
     "done",
     True,
-    ["Результат проверки", "Особые условия", "Профиль полиса"],
+    ["Результат проверки"],
     [1, 1, 1],
     (("v1", "c1", 1, "prompts-7"), True),
 )
@@ -507,7 +507,7 @@ def test_asks_a_person_with_the_reason_profile_for_a_policy_without_a_profile(
     )
 
 
-async def footnote_of(folder: Path, profile: str) -> tuple[str, int, str, str]:
+async def footnote_of(folder: Path, profile: str) -> tuple[str, int, list[str], str]:
     stand = Stand(folder, Counting(), "ru", word(), profile=profile)
     try:
         await stand.prepare()
@@ -519,14 +519,14 @@ async def footnote_of(folder: Path, profile: str) -> tuple[str, int, str, str]:
         return (
             declaration.profile_status,
             declaration.profile_version,
-            str(book["Профиль полиса"]["A1"].value),
+            book.sheetnames,
             declaration.binding,
         )
     finally:
         await stand.close()
 
 
-def test_says_in_the_workbook_that_the_profile_is_not_confirmed_when_it_is_a_draft(
+def test_records_a_draft_profile_and_writes_one_sheet(
     tmp_path: Path,
 ) -> None:
     assert_that(
@@ -535,31 +535,31 @@ def test_says_in_the_workbook_that_the_profile_is_not_confirmed_when_it_is_a_dra
             (
                 "draft",
                 1,
-                "Профиль полиса не подтверждён, проверка выполнена по черновику версии 1",
+                ["Результат проверки"],
                 "bound",
             )
         ),
-        "Result of a check by a draft does not say that the profile is not confirmed",
+        "Result of a check by a draft does not record it or writes more than one sheet",
     )
 
 
-def test_says_in_the_workbook_that_the_profile_is_confirmed_when_it_is_approved(
+def test_records_an_approved_profile_and_writes_one_sheet(
     tmp_path: Path,
 ) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(footnote_of(tmp_path, "approved"), 120)),
-        equal_to(("approved", 1, "Профиль полиса подтверждён, версия 1", "bound")),
-        "Result of a check by an approved profile does not say that it is confirmed",
+        equal_to(("approved", 1, ["Результат проверки"], "bound")),
+        "Result of a check by an approved profile does not record it or writes more than one sheet",
     )
 
 
-def test_says_in_the_workbook_that_the_profile_is_missing_when_the_build_failed(
+def test_records_a_missing_profile_and_writes_one_sheet(
     tmp_path: Path,
 ) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(footnote_of(tmp_path, "missing"), 120)),
-        equal_to(("missing", 0, "Профиль полиса не собран, пункты полиса не проверены", "bound")),
-        "Result of a check without a profile does not say that the profile is missing",
+        equal_to(("missing", 0, ["Результат проверки"], "bound")),
+        "Result of a check without a profile does not record it or writes more than one sheet",
     )
 
 
