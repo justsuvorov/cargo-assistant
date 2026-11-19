@@ -11,6 +11,12 @@ class Money(Protocol):
 
     def under(self, value: Decimal, currency: str) -> bool: ...
 
+    def share(self, rate: Decimal) -> "Money": ...
+
+    def near(self, other: "Money", slack: Decimal) -> bool: ...
+
+    def close(self, value: Decimal, currency: str, slack: Decimal) -> bool: ...
+
     def text(self) -> str: ...
 
 
@@ -33,6 +39,19 @@ class Amount:
                 f"Сумму в {currency} нельзя сравнить с {self._currency} без курса"
             )
         return self._value < value
+
+    def share(self, rate: Decimal) -> Money:
+        return Amount(self._value * rate, self._currency)
+
+    def near(self, other: Money, slack: Decimal) -> bool:
+        return other.close(self._value, self._currency, slack)
+
+    def close(self, value: Decimal, currency: str, slack: Decimal) -> bool:
+        if currency != self._currency:
+            raise IncomparableError(
+                f"Сумму в {currency} нельзя сравнить с {self._currency} без курса"
+            )
+        return abs(self._value - value) <= slack
 
     def text(self) -> str:
         return f"{self._value:,.2f} {self._currency}".replace(",", " ").replace(".", ",")
