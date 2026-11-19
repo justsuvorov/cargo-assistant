@@ -19,7 +19,6 @@ class Passage(BaseModel):
         "insurer",
         "number",
         "term",
-        "term_extension",
         "limit",
         "object",
         "exclusions_cargo",

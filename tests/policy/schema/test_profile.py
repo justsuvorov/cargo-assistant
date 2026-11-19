@@ -1,3 +1,4 @@
+import json
 import random
 import uuid
 from datetime import date
@@ -47,4 +48,29 @@ def test_profile_rejects_an_unknown_field() -> None:
         lambda: Profile.model_validate(body),
         raises(ValidationError),
         "Profile does not reject an unknown field",
+    )
+
+
+def test_profile_saved_with_the_term_extension_is_still_read() -> None:
+    stored = json.dumps(
+        {
+            "number": "0000X",
+            "issued": "2026-01-15",
+            "insurer": "ООО Страхователь",
+            "clauses": {
+                "term": [{"source": "ГП п. 6", "effective": "2026-01-15"}],
+                "term_extension": [
+                    {
+                        "source": "ГП п. 6.2",
+                        "effective": "2026-01-15",
+                        "text": "до окончания ответственности",
+                    }
+                ],
+            },
+        }
+    )
+    assert_that(
+        sorted(Profile.model_validate_json(stored).clauses),
+        equal_to(["term", "term_extension"]),
+        "Profile saved with the term extension clause is not read",
     )

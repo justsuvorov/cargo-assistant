@@ -1780,3 +1780,13 @@ def test_names_the_version_of_its_prompt() -> None:
         equal_to("profile-2"),
         "Extraction does not name the version of its prompt",
     )
+
+
+def test_does_not_ask_the_model_for_the_term_extension() -> None:
+    backend = Scripted([reading()])
+    Extraction(Bundle(Sheet("Полис")), Strict(backend, Route("vsk", "m"), Memory(), 5.0)).profile()
+    assert_that(
+        "term_extension" in backend.conversations[0][0].text(),
+        equal_to(False),
+        "Model is still asked for the term extension that no card needs",
+    )
