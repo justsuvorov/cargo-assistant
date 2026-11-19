@@ -24,12 +24,11 @@ class Base(DeclarativeBase):
 
 
 class Policy(Base):
-    """General policy of one owner with its insured party, the folder it was read from and its
-    last build; the folder is told apart by the checksum of the files of the policy and the
-    addenda, so the same files of the same owner are one policy."""
+    """General policy of one session of one owner with its insured party, the folder it was read
+    from and its build; every session builds its own profile, so the same files of the same owner
+    are a new policy in each session, and the checksum of the files is only a record of them."""
 
     __tablename__ = "policies"
-    __table_args__ = (UniqueConstraint("owner", "package_sha", name="uq_policy_package"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     number: Mapped[str] = mapped_column(String(64), default="", index=True)

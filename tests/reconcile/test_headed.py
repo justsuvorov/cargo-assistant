@@ -108,7 +108,7 @@ def test_keeps_a_row_per_shipment_when_the_header_values_differ() -> None:
                 4,
             )
         ),
-        "Headed loses a disagreement between the rows in a header field",
+        "Headed does not keep a disagreement between the rows in a header field",
     )
 
 
@@ -120,7 +120,7 @@ def test_keeps_a_row_per_shipment_when_equal_values_get_different_verdicts() -> 
     assert_that(
         len(found.verdicts()),
         equal_to(4),
-        "Headed folds rows whose verdicts differ although the values are equal",
+        "Headed does not keep rows whose verdicts differ although the values are equal",
     )
 
 
@@ -132,7 +132,7 @@ def test_leaves_a_single_row_declaration_as_it_is() -> None:
     assert_that(
         _places(found.verdicts()),
         equal_to([(number, "insurer"), (number, "cargo")]),
-        "Headed changes a declaration with one row",
+        "Headed does not leave a declaration with one row as it is",
     )
 
 
@@ -144,5 +144,5 @@ def test_does_not_fold_a_field_that_is_not_of_the_header() -> None:
     assert_that(
         [each for each in _places(found.verdicts()) if each[1] == "cargo"],
         equal_to([(f"{number}/1", "cargo"), (f"{number}/2", "cargo")]),
-        "Headed folds the verdicts of a position field",
+        "Headed does not keep the verdicts of a position field",
     )

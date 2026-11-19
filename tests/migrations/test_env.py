@@ -339,7 +339,7 @@ async def duplicates(url: str) -> tuple[bool, bool, bool]:
         )
         await session.commit()
     found = (
-        await refused(database, [Policy(owner="u", package_sha="s", number="", insured="")]),
+        not await refused(database, [Policy(owner="u", package_sha="s", number="", insured="")]),
         await refused(database, [PolicyProfile(policy_id=1, version=1)]),
         await refused(
             database,
@@ -354,13 +354,34 @@ async def duplicates(url: str) -> tuple[bool, bool, bool]:
     return found
 
 
-def test_refuses_duplicate_policy_profile_and_check_place_on_sqlite(tmp_path: Path) -> None:
+def test_accepts_a_policy_per_session_and_refuses_duplicate_profile_and_check_place_on_sqlite(
+    tmp_path: Path,
+) -> None:
     url = f"sqlite+aiosqlite:///{tmp_path / 'i.db'}"
     command.upgrade(scripted(url), "head")
     assert_that(
         asyncio.run(asyncio.wait_for(duplicates(url), 30)),
         equal_to((True, True, True)),
-        "Migrated database does not refuse a duplicate policy, profile version or check place",
+        "Migrated database does not allow a policy per session or does not refuse a duplicate",
+    )
+
+
+def test_brings_back_unique_policy_package_on_downgrade_to_0009(tmp_path: Path) -> None:
+    url = f"sqlite+aiosqlite:///{tmp_path / 'p.db'}"
+    command.upgrade(scripted(url), "head")
+    with sqlite3.connect(tmp_path / "p.db") as connection:
+        upgraded = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'policies'"
+        ).fetchone()[0]
+    command.downgrade(scripted(url), "0009")
+    with sqlite3.connect(tmp_path / "p.db") as connection:
+        downgraded = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'policies'"
+        ).fetchone()[0]
+    assert_that(
+        ("uq_policy_package" in upgraded, "uq_policy_package" in downgraded),
+        equal_to((False, True)),
+        "Migration 0010 does not remove the unique policy package and bring it back on downgrade",
     )
 
 
@@ -413,6 +434,7 @@ def test_refuses_duplicates_and_migrates_down_and_up_on_postgres() -> None:
     try:
         command.upgrade(scripted(url), "head")
         refusals = asyncio.run(asyncio.wait_for(duplicates(url), 60))
+        headed = asyncio.run(asyncio.wait_for(constraints(url), 30))
         command.downgrade(scripted(url), "0008")
         downgraded = asyncio.run(asyncio.wait_for(constraints(url), 30))
         command.upgrade(scripted(url), "head")
@@ -420,7 +442,13 @@ def test_refuses_duplicates_and_migrates_down_and_up_on_postgres() -> None:
     finally:
         asyncio.run(administered(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
     assert_that(
-        (refusals, "uq_profile_version" in downgraded, "uq_profile_version" in upgraded),
-        equal_to(((True, True, True), False, True)),
+        (
+            refusals,
+            "uq_policy_package" in headed,
+            "uq_profile_version" in downgraded,
+            "uq_policy_package" in downgraded,
+            "uq_profile_version" in upgraded,
+        ),
+        equal_to(((True, True, True), False, False, True, True)),
         "Postgres does not refuse duplicates or migration 0009 does not go down and up",
     )

@@ -119,7 +119,7 @@ def test_does_not_list_a_declaration_lying_in_the_folder_of_addenda(tmp_path: Pa
     assert_that(
         Inventory(tmp_path).declarations(),
         equal_to(("Декларации/508.xlsx",)),
-        "Inventory lists a declaration lying in the folder of addenda",
+        "Inventory does not leave out a declaration lying in the folder of addenda",
     )
 
 

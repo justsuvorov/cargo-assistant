@@ -315,7 +315,7 @@ def test_carries_a_folder_from_the_choice_to_the_result_files_and_the_zip(
     )
 
 
-def test_writes_to_the_result_file_that_the_profile_is_not_confirmed(tmp_path: Path) -> None:
+def test_writes_the_result_file_on_one_sheet(tmp_path: Path) -> None:
     policy = number()
     config = settings(tmp_path)
     application = create_app(config)
@@ -323,11 +323,10 @@ def test_writes_to_the_result_file_that_the_profile_is_not_confirmed(tmp_path: P
         started(client, (_FIRST,), folder(policy))
         asyncio.run(asyncio.wait_for(work(config, Given(FakeModel(answers(policy)))), 120))
         content = client.get("/declarations/1/file").content
-    sheet = load_workbook(io.BytesIO(content))["Профиль полиса"]
     assert_that(
-        str(sheet["A1"].value),
-        contains_string("Профиль полиса не подтверждён"),
-        "Result file does not say that the profile is not confirmed",
+        load_workbook(io.BytesIO(content)).sheetnames,
+        equal_to(["Результат проверки"]),
+        "Result file does not hold the result of the check alone on one sheet",
     )
 
 
@@ -352,7 +351,7 @@ def test_shows_honestly_that_the_profile_could_not_be_built_without_a_model(
     )
 
 
-def test_takes_the_profile_of_the_first_session_for_the_same_files(tmp_path: Path) -> None:
+def test_builds_the_profile_again_in_the_second_session_for_the_same_files(tmp_path: Path) -> None:
     policy = number()
     config = settings(tmp_path)
     application = create_app(config)
@@ -367,8 +366,8 @@ def test_takes_the_profile_of_the_first_session_for_the_same_files(tmp_path: Pat
         page = client.get("/sessions/2").text
     assert_that(
         (model.count() - calls, "Готово 1 из 1" in page, "черновику" in page),
-        equal_to((0, True, True)),
-        "Second session of the same files does not take the profile of the first",
+        equal_to((calls, True, True)),
+        "Second session of the same files does not build its own profile",
     )
 
 

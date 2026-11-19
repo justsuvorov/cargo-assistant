@@ -262,7 +262,7 @@ def test_workbook_has_one_sheet(tmp_path: Path) -> None:
     assert_that(
         load_workbook(tmp_path / report.name()).sheetnames,
         equal_to(["Результат проверки"]),
-        "Report writes a sheet besides the result of the check",
+        "Report does not write the result of the check alone on one sheet",
     )
 
 

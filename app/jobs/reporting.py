@@ -1,7 +1,6 @@
 import asyncio
 import re
 import shutil
-from pathlib import Path
 from typing import Final, final
 
 from app.core.journal import Journal
