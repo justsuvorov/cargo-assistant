@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from docx import Document
@@ -351,6 +352,7 @@ def test_shows_honestly_that_the_profile_could_not_be_built_without_a_model(
     )
 
 
+@pytest.mark.timeout(60)
 def test_builds_the_profile_again_in_the_second_session_for_the_same_files(tmp_path: Path) -> None:
     policy = number()
     config = settings(tmp_path)
