@@ -474,11 +474,19 @@ def test_russian_legal_form_fused_with_a_name_needs_a_person() -> None:
     )
 
 
-def test_beneficiary_without_legal_form_is_a_mismatch() -> None:
+def test_beneficiary_without_legal_form_in_cyrillic_is_a_mismatch() -> None:
     assert_that(
-        (_party("beneficiary", "СЕВЕР"), _party("beneficiary", "SEVER TRADE")),
-        equal_to((("mismatch", "beneficiary.unformed"), ("mismatch", "beneficiary.latin"))),
-        "Cards does not reject a beneficiary without a legal form",
+        _party("beneficiary", "СЕВЕР"),
+        equal_to(("mismatch", "beneficiary.unformed")),
+        "Cards does not reject a beneficiary without a legal form in Cyrillic",
+    )
+
+
+def test_foreign_beneficiary_without_legal_form_matches() -> None:
+    assert_that(
+        _party("beneficiary", f"SEVER TRADE {random.randint(1, 9)}"),
+        equal_to(("match", "beneficiary.latin")),
+        "Cards does not accept a beneficiary without a legal form written only in Latin letters",
     )
 
 
@@ -490,11 +498,11 @@ def test_foreign_carrier_without_legal_form_matches() -> None:
     )
 
 
-def test_resident_carrier_without_legal_form_needs_a_person() -> None:
+def test_resident_carrier_without_legal_form_is_a_mismatch() -> None:
     assert_that(
-        _party("carrier", "Транспортная компания Север"),
-        equal_to(("review", "carrier.unformed")),
-        "Cards does not ask for review of a carrier without a legal form in Cyrillic",
+        _party("carrier", random.choice(("Транспортная компания Север", "Петров Иван Ильич"))),
+        equal_to(("mismatch", "carrier.unformed")),
+        "Cards does not reject a carrier without a legal form in Cyrillic",
     )
 
 
@@ -624,4 +632,157 @@ def test_card_with_a_clause_without_comments_of_the_binding_fails_loudly(tmp_pat
         lambda: Cards(folder, Mute()).cards("vertical"),
         raises(CardError, "policy_unknown"),
         "Cards does not reject a card with a clause but without comments for an unbound policy",
+    )
+
+
+def _beneficiary(text: str, policy: Policy) -> tuple[str, str, str]:
+    card = next(
+        card for card in Cards(_folder(), Mute()).cards("psg") if card.field() == "beneficiary"
+    )
+    row = {**_row("Бумага", "Авто", ""), "beneficiary": (text,)}
+    verdict = card.verdicts(Paper("26", "psg", (row,)), policy)[0]
+    return (verdict.status().key(), verdict.reason().code(), verdict.remark().comment())
+
+
+def test_beneficiary_named_by_the_policy_is_compared_with_its_name() -> None:
+    policy = Profile({"beneficiary_named": Text("ГП п. 3", entries=("ООО «Получатель»",))})
+    assert_that(
+        (
+            _beneficiary("Общество с ограниченной ответственностью Получатель", policy)[:2],
+            _beneficiary("ООО «Другой»", policy)[:2],
+        ),
+        equal_to((("match", "beneficiary.same"), ("mismatch", "beneficiary.different"))),
+        "Cards does not compare the beneficiary with the one the policy names",
+    )
+
+
+def test_beneficiary_appointed_in_the_declaration_is_only_filled() -> None:
+    policy = Profile(
+        {
+            "beneficiary_open": Text("ГП п. 3", "назначается страхователем по каждой партии"),
+            "beneficiary_named": Text("ГП п. 3", entries=("ООО «Получатель»",)),
+        }
+    )
+    assert_that(
+        (_beneficiary("ООО «Другой»", policy)[:2], _beneficiary("Другой", policy)[:2]),
+        equal_to((("match", "beneficiary.filled"), ("mismatch", "beneficiary.unformed"))),
+        "Cards does not check only the filling of a beneficiary appointed in the declaration",
+    )
+
+
+def test_beneficiary_without_a_policy_condition_is_filled_with_a_note() -> None:
+    noted = _beneficiary("ООО «Другой»", Profile({}))
+    plain = _beneficiary(
+        "ООО «Другой»", Profile({"beneficiary_open": Text("ГП п. 3", "назначается")})
+    )
+    assert_that(
+        (noted[:2], noted[2] != plain[2]),
+        equal_to((("match", "beneficiary.filled"), True)),
+        "Cards does not note a beneficiary filled without any condition of the policy",
+    )
+
+
+def test_blank_beneficiary_is_a_mismatch_before_the_policy_is_asked() -> None:
+    assert_that(
+        _beneficiary(random.choice(("нет", "-")), Unbound("policy_unknown", "1"))[:2],
+        equal_to(("mismatch", "beneficiary.empty")),
+        "Cards does not reject a blank beneficiary before asking the policy",
+    )
+
+
+def test_end_past_the_term_of_the_policy_matches() -> None:
+    row = {**_row("Бумага", "Авто", ""), "period_end": ("15.01.2027",)}
+    assert_that(
+        tuple(
+            (verdict.status().key(), verdict.reason().code())
+            for card in Cards(_folder(), Mute()).cards("psg")
+            if card.field() == "period_end"
+            for verdict in card.verdicts(Paper("27", "psg", (row,)), _policy())
+        ),
+        equal_to((("match", "period_end.end_after_term"),)),
+        "Cards does not accept a table end past the term of the policy",
+    )
+
+
+def test_vertical_period_ending_past_the_term_matches() -> None:
+    card = next(
+        card for card in Cards(_folder(), Mute()).cards("vertical") if card.field() == "period"
+    )
+    verdict = card.verdicts(
+        Paper("28", "vertical", ({"period": ("с 20.12.2026 по 10.01.2027",)},)), _policy()
+    )[0]
+    assert_that(
+        (verdict.status().key(), verdict.reason().code()),
+        equal_to(("match", "period.end_after_term")),
+        "Cards does not accept a vertical period ending past the term of the policy",
+    )
+
+
+def test_date_range_with_an_end_without_its_status_past_the_term_fails_loudly(
+    tmp_path: Path,
+) -> None:
+    folder = _card(
+        tmp_path,
+        "period",
+        {
+            "clause": "term",
+            "check": "date_range",
+            "params": "{bounds: [start, end], end_before_start: mismatch}",
+        },
+    )
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError, "end_after_term"),
+        "Cards does not reject a date range with an end but without the status past the term",
+    )
+
+
+def test_fallback_for_an_absent_clause_that_needs_a_clause_fails_loudly(tmp_path: Path) -> None:
+    folder = _card(
+        tmp_path,
+        "insurer",
+        {"clause": "insurer", "check": "fuzzy", "params": "{absent: fuzzy}"},
+    )
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError, "absent"),
+        "Cards does not reject a fallback for an absent clause that needs a clause itself",
+    )
+
+
+def test_sum_within_the_limit_names_the_declared_amount_with_its_currency() -> None:
+    card = next(card for card in Cards(_folder(), Mute()).cards("psg") if card.field() == "sum")
+    assert_that(
+        card.verdicts(Paper("29", "psg", (_row("Бумага", "Авто", ""),)), _policy())[0]
+        .remark()
+        .comment(),
+        contains_string("1 000 000,00 RUB"),
+        "Cards does not name the declared amount with its currency within the limit",
+    )
+
+
+def test_other_details_are_spelled_out_in_the_comment() -> None:
+    card = next(
+        card for card in Cards(_folder(), Mute()).cards("vertical") if card.field() == "other"
+    )
+    text = f"Перевозка {random.randint(1, 99)} с сопровождением"
+    verdict = card.verdicts(Paper("30", "vertical", ({"other": (text,)},)), Vacant("1"))[0]
+    assert_that(
+        (verdict.status().key(), text in verdict.remark().comment()),
+        equal_to(("match", True)),
+        "Cards does not spell out the other details in the comment",
+    )
+
+
+def test_blank_word_in_other_details_is_an_empty_field() -> None:
+    card = next(
+        card for card in Cards(_folder(), Mute()).cards("vertical") if card.field() == "other"
+    )
+    verdict = card.verdicts(
+        Paper("31", "vertical", ({"other": (random.choice(("нет", "-")),)},)), Vacant("1")
+    )[0]
+    assert_that(
+        (verdict.status().key(), verdict.reason().code()),
+        equal_to(("match", "other.empty")),
+        "Cards does not take a blank word in the other details for an empty field",
     )

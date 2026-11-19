@@ -18,7 +18,16 @@ from app.rules.filled import Parts, Party
 from app.rules.fork import Condition, Flag, Fork, Mixed
 from app.rules.fuzzy import Fuzzy
 from app.rules.modes import Conveyance, Modes
-from app.rules.probe import Accepted, Constant, Doubted, Emptied, Grounded, Probe
+from app.rules.probe import (
+    Accepted,
+    Constant,
+    Doubted,
+    Emptied,
+    Grounded,
+    Marked,
+    Measure,
+    Probe,
+)
 from app.rules.rows import Rowwise
 from app.rules.semantic import Asking
 from app.rules.window import Ordered, Window
@@ -68,8 +77,8 @@ class Params(BaseModel):
     ignore: tuple[str, ...] = ()
     synonyms: dict[str, str] = Attribute(default_factory=dict)
     bounds: tuple[Literal["start", "end"], ...] = ()
-    extension: str = ""
     end_before_start: Literal["", "match", "mismatch", "review"] = ""
+    end_after_term: Literal["", "match", "mismatch", "review"] = ""
     foreign_currency: _Status = "review"
     modes: dict[str, tuple[str, ...]] = Attribute(default_factory=dict)
     exclusions: str = ""
@@ -77,6 +86,7 @@ class Params(BaseModel):
     then: str = "filled"
     otherwise: str = Attribute(default="", alias="else")
     then_if_empty: Literal["", "match", "mismatch", "review"] = ""
+    absent: Literal["", "filled", "match", "mismatch", "review"] = ""
 
 
 class Spec(BaseModel):
@@ -123,7 +133,7 @@ class Spec(BaseModel):
         if self.if_empty == "skip":
             raise ValueError("if_empty skip движок пока не поддерживает")
         grounded = (
-            {self.check, self.params.then} & _GROUNDED
+            {self.check, self.params.then, self.params.otherwise} & _GROUNDED
             if self.check == "conditional"
             else {self.check} & _GROUNDED
         )
@@ -138,6 +148,15 @@ class Spec(BaseModel):
             (
                 "date_range с end в bounds требует end_before_start",
                 "end" in self.params.bounds and not self.params.end_before_start,
+            ),
+            (
+                "date_range с end в bounds требует end_after_term",
+                "end" in self.params.bounds and not self.params.end_after_term,
+            ),
+            (
+                "absent требует проверки с пунктом полиса в карточке",
+                bool(self.params.absent)
+                and not {self.check, self.params.then, self.params.otherwise} & _GROUNDED,
             ),
             (
                 "conditional требует when и else",
@@ -185,21 +204,28 @@ class Spec(BaseModel):
 
     def _probe(self, specs: Mapping[str, "Spec"]) -> Probe:
         if self.check == "conditional":
-            return Accepted(
-                self.field,
-                Fork(
-                    self._condition(specs),
-                    self._branch(
-                        self.params.then, self.params.then_if_empty or self.if_empty, "then"
+            return self._forked(
+                Accepted(
+                    self.field,
+                    Fork(
+                        self._condition(specs),
+                        self._branch(
+                            self.params.then, self.params.then_if_empty or self.if_empty, "then"
+                        ),
+                        self._branch(self.params.otherwise, self.if_empty, "otherwise"),
                     ),
-                    self._branch(self.params.otherwise, self.if_empty, "otherwise"),
-                ),
+                )
             )
         return Emptied(
             self.params.blank_words,
             _STATUSES[self.if_empty],
             Accepted(self.field, self._core(self.check)),
         )
+
+    def _forked(self, probe: Probe) -> Probe:
+        if self.params.then_if_empty:
+            return probe
+        return Emptied(self.params.blank_words, _STATUSES[self.if_empty], probe)
 
     def _branch(self, name: str, empty: str, label: str) -> Probe:
         if name in _STATUSES:
@@ -220,19 +246,19 @@ class Spec(BaseModel):
     def _core(self, check: str) -> Probe:
         params = self.params
         cores: Mapping[str, Callable[[], Probe]] = {
-            "exact": lambda: Grounded(self.clause, Exact(params.parts, params.ignore)),
-            "fuzzy": lambda: Grounded(self.clause, Fuzzy(params.synonyms)),
+            "exact": lambda: self._grounded(Exact(params.parts, params.ignore)),
+            "fuzzy": lambda: self._grounded(Fuzzy(params.synonyms)),
             "date_range": lambda: self._ordered(
-                Grounded(self.clause, Window(params.bounds, params.extension))
+                self._grounded(
+                    Window(params.bounds, _STATUSES[params.end_after_term or "mismatch"])
+                )
             ),
-            "lte_limit": lambda: Grounded(self.clause, Ceiling(_STATUSES[params.foreign_currency])),
-            "in_list": lambda: Grounded(
-                self.clause,
-                Conveyance(Modes(params.modes)) if params.modes else Fuzzy(params.synonyms),
+            "lte_limit": lambda: self._grounded(Ceiling(_STATUSES[params.foreign_currency])),
+            "in_list": lambda: self._grounded(
+                Conveyance(Modes(params.modes)) if params.modes else Fuzzy(params.synonyms)
             ),
-            "semantic": lambda: Grounded(
-                self.clause,
-                Asking((params.exclusions,) if params.exclusions else (), self.rule),
+            "semantic": lambda: self._grounded(
+                Asking((params.exclusions,) if params.exclusions else (), self.rule)
             ),
             "filled": lambda: Parts(
                 params.parts,
@@ -246,6 +272,16 @@ class Spec(BaseModel):
             ),
         }
         return cores[check]()
+
+    def _grounded(self, measure: Measure) -> Probe:
+        grounded = Grounded(self.clause, measure)
+        if not self.params.absent:
+            return grounded
+        return Fork(
+            Flag(self.clause),
+            grounded,
+            Marked("absent", self._branch(self.params.absent, self.if_empty, "absent")),
+        )
 
     def _ordered(self, probe: Probe) -> Probe:
         if not self.params.end_before_start:

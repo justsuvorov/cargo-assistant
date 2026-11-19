@@ -9,7 +9,7 @@ from app.domain.semantics import Inquiry, Question
 from app.domain.status import Review, Status
 from app.domain.verdict import Ruling, Verdict
 from app.rules.answers import Answers
-from app.rules.wording import Wording
+from app.rules.wording import Prefixed, Wording
 
 _RANK = {"match": 0, "review": 1, "mismatch": 2}
 
@@ -157,3 +157,21 @@ class Worst:
             (outcome.verdict(place, wording, answers) for outcome in self._outcomes),
             key=lambda verdict: _RANK[verdict.status().key()],
         )
+
+
+@final
+class Tagged:
+    """Outcome of another check, worded by the templates of a mark first and keeping the
+    status and reason of that check."""
+
+    __slots__ = ("_mark", "_outcome")
+
+    def __init__(self, mark: str, outcome: Outcome) -> None:
+        self._mark: Final = mark
+        self._outcome: Final = outcome
+
+    def questions(self, place: Place) -> tuple[Question, ...]:
+        return self._outcome.questions(place)
+
+    def verdict(self, place: Place, wording: Wording, answers: Answers) -> Verdict:
+        return self._outcome.verdict(place, Prefixed(self._mark, wording), answers)

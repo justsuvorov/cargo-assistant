@@ -9,7 +9,6 @@ from app.domain.policy import Policy
 from app.domain.shipment import Shipment
 from app.domain.status import Match, Mismatch, Review, Status
 from app.rules.outcome import Finding, Outcome
-from app.rules.presence import Stated
 from app.rules.probe import Probe
 
 
@@ -44,20 +43,21 @@ class Ordered:
 @final
 class Window:
     """Measure that the dates of a field, named by the bounds start and end of the card, lie
-    within the term of the clause; the end may pass the term when the profile states the
-    extension clause. The order of the dates is the business of Ordered before the clause.
+    within the term of the clause; an end past the term gets the status of the card for it,
+    since a carriage started within the term stays insured to its end. The order of the dates
+    is the business of Ordered before the clause.
 
     A field without its own start, such as the end of a table row, takes the start of the
     shipment.
     """
 
-    __slots__ = ("_bounds", "_extension")
+    __slots__ = ("_bounds", "_late")
 
-    def __init__(self, bounds: tuple[str, ...], extension: str) -> None:
+    def __init__(self, bounds: tuple[str, ...], late: Status) -> None:
         self._bounds: Final = bounds
-        self._extension: Final = extension
+        self._late: Final = late
 
-    def outcome(self, field: Field, clause: Clause, shipment: Shipment, policy: Policy) -> Outcome:
+    def outcome(self, field: Field, clause: Clause, shipment: Shipment, _policy: Policy) -> Outcome:
         term = clause.dates()
         values = {"reference": clause.reference(), "entry": field.text()}
         if len(term) < len(("start", "end")):
@@ -75,7 +75,7 @@ class Window:
         except UnreadableError:
             return Finding(Review(), "unreadable", dated)
         return next(
-            iter(self._start(days, term, dated) or self._end(days, term, dated, shipment, policy)),
+            iter(self._start(days, term, dated) or self._end(days, term, dated)),
             Finding(Match(), "within", dated),
         )
 
@@ -87,17 +87,12 @@ class Window:
         return self._outside(days["start"], term, values)
 
     def _end(
-        self,
-        days: Mapping[str, date],
-        term: tuple[date, ...],
-        values: Mapping[str, str],
-        shipment: Shipment,
-        policy: Policy,
+        self, days: Mapping[str, date], term: tuple[date, ...], values: Mapping[str, str]
     ) -> tuple[Outcome, ...]:
         if "end" not in days:
             return ()
-        if days["end"] > term[1] and self._extended(shipment, policy):
-            return (Finding(Match(), "extended", values),)
+        if days["end"] > term[1]:
+            return (Finding(self._late, "end_after_term", values),)
         return self._outside(days["end"], term, values)
 
     def _outside(
@@ -108,6 +103,3 @@ class Window:
         if day > term[1]:
             return (Finding(Mismatch(), "after_policy_end", values),)
         return ()
-
-    def _extended(self, shipment: Shipment, policy: Policy) -> bool:
-        return bool(self._extension) and Stated(policy.clause(self._extension, shipment)).exists()
