@@ -7,7 +7,7 @@ from app.policy.package import Amendment, Paper
 from app.policy.signing import Signing
 from app.policy.title import Title
 
-_DOCUMENTS = frozenset({".doc", ".docx"})
+_DOCUMENTS = frozenset({".doc", ".docx", ".pdf"})
 
 
 @final

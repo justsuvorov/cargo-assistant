@@ -78,3 +78,16 @@ def test_gives_nothing_for_missing_folders(tmp_path: Path) -> None:
         empty(),
         "Layout does not give an empty list for a policy folder that is empty",
     )
+
+
+def test_takes_pdf_files_of_every_kind_of_document(tmp_path: Path) -> None:
+    _touch(tmp_path, "a.pdf", "ДС/1/b.pdf", "Особые условия/c.pdf", "Перевозчики/d.pdf")
+    layout = Layout(tmp_path)
+    assert_that(
+        _names(
+            tmp_path,
+            layout.policies() + layout.amendments() + layout.conditions() + layout.carriers(),
+        ),
+        contains_inanyorder("a.pdf", "ДС/1/b.pdf", "Особые условия/c.pdf", "Перевозчики/d.pdf"),
+        "Layout does not take pdf files among the documents of a policy folder",
+    )

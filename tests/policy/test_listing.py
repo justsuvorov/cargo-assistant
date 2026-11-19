@@ -47,11 +47,11 @@ def test_joins_lines_of_several_files_in_given_order(tmp_path: Path) -> None:
 
 
 def test_names_unsupported_file_in_problems(tmp_path: Path) -> None:
-    (tmp_path / "a.pdf").write_bytes(b"%PDF")
-    outcome = Listing((tmp_path / "a.pdf",), tmp_path).survey()
+    (tmp_path / "a.png").write_bytes(b"x")
+    outcome = Listing((tmp_path / "a.png",), tmp_path).survey()
     assert_that(
         (outcome.items(), outcome.problems()),
-        equal_to(((), ("Формат файла a.pdf не поддерживается (a.pdf)",))),
+        equal_to(((), ("Формат файла a.png не поддерживается (a.png)",))),
         "Listing does not name a file whose format is not read",
     )
 

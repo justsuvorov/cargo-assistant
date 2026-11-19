@@ -4,6 +4,7 @@ from typing import Final, Protocol, final
 from app.domain.errors import UnreadableError
 from app.policy.amendments import Amendments
 from app.policy.assembled import Assembled, Listed
+from app.policy.carriers import Carriers
 from app.policy.layout import Layout
 from app.policy.listing import Listing
 from app.policy.package import Package
@@ -37,7 +38,9 @@ class Directory:
         policy = Policies(layout.policies(), self._root).survey()
         amendments = Amendments(layout.amendments(), self._root).survey()
         conditions = Listing(layout.conditions(), self._root).survey()
-        carriers = Listing(layout.carriers(), self._root).survey()
+        carriers = Carriers(
+            amendments.items(), Listing(layout.carriers(), self._root).survey()
+        ).survey()
         return Assembled(
             policy.items()[0],
             amendments.items(),
