@@ -6,7 +6,7 @@ from app.domain.field import Field
 from app.domain.policy import Policy
 from app.domain.shipment import Shipment
 from app.domain.status import Match, Status
-from app.rules.outcome import Doubt, Finding, Gap, Outcome, Severed
+from app.rules.outcome import Doubt, Finding, Gap, Outcome, Severed, Tagged
 from app.rules.presence import Stated
 from app.rules.tokens import Tokens
 
@@ -119,3 +119,18 @@ class Constant:
 
     def outcome(self, field: Field, _shipment: Shipment, _policy: Policy) -> Outcome:
         return Finding(self._status, self._name, {"entry": field.text()})
+
+
+@final
+class Marked:
+    """Probe whose outcome is worded by the templates of a mark first, such as a check of the
+    filling made because the profile lacks the clause to compare the field with."""
+
+    __slots__ = ("_mark", "_probe")
+
+    def __init__(self, mark: str, probe: Probe) -> None:
+        self._mark: Final = mark
+        self._probe: Final = probe
+
+    def outcome(self, field: Field, shipment: Shipment, policy: Policy) -> Outcome:
+        return Tagged(self._mark, self._probe.outcome(field, shipment, policy))

@@ -12,7 +12,7 @@ from app.domain.status import Match, Mismatch, Review
 from app.domain.verdict import Verdict
 from app.rules.answers import Replies
 from app.rules.outcome import Finding, Outcome
-from app.rules.probe import Accepted, Constant, Doubted, Emptied, Grounded, Probe
+from app.rules.probe import Accepted, Constant, Doubted, Emptied, Grounded, Marked, Probe
 from app.rules.wording import Comments
 from tests.rules.fakes import Doubtful, Paper, Profile, Text
 
@@ -185,4 +185,21 @@ def test_accepted_probe_runs_the_inner_probe_for_a_declaration_bound_to_no_polic
         .code(),
         equal_to("document.filled"),
         "Accepted does not run the inner probe when the declaration is bound to no policy",
+    )
+
+
+def test_marked_probe_words_its_outcome_by_the_templates_of_the_mark() -> None:
+    shipment = Paper("9", "vertical", ({"beneficiary": ("ООО «Тест»",)},)).shipments()[0]
+    assert_that(
+        Marked("absent", Constant(Match(), "filled"))
+        .outcome(Fields().field("beneficiary", ("ООО «Тест»",)), shipment, Vacant("1"))
+        .verdict(
+            Spot("9", "beneficiary"),
+            Comments({"match": "", "mismatch": "", "review": "", "absent_match": "ГП молчит"}),
+            Replies((), ()),
+        )
+        .remark()
+        .comment(),
+        equal_to("ГП молчит"),
+        "Marked does not word its outcome by the templates of the mark",
     )

@@ -327,12 +327,12 @@ def test_real_cards_match_a_start_inside_the_term() -> None:
     )
 
 
-def test_real_cards_reject_an_end_after_the_term() -> None:
+def test_real_cards_match_an_end_after_the_term() -> None:
     row = {**_row(), "period_end": ("15.02.2030",)}
     assert_that(
         _statuses("period_end", _paper("1", row), Approved(_cover())),
-        equal_to(("mismatch",)),
-        "Real cards do not reject an end after the term",
+        equal_to(("match",)),
+        "Real cards do not match an end after the term",
     )
 
 
@@ -474,14 +474,14 @@ def test_real_cards_only_want_a_carrier_filled_when_the_profile_has_no_risk() ->
     )
 
 
-def test_real_cards_ask_a_person_about_an_end_past_the_term_when_extension_is_disputed() -> None:
+def test_real_cards_match_an_end_past_the_term_whatever_the_extension() -> None:
     row = {**_row(), "period_end": ("15.02.2030",)}
     profile = _profile({**_cover().clauses, "term_extension": _rivals()})
     verdict = _verdicts("period_end", _paper("1", row), Approved(profile))[0]
     assert_that(
         (verdict.status().key(), verdict.reason().code()),
-        equal_to(("review", "clause.unsettled")),
-        "Real cards do not ask a person about an end past the term when extension is disputed",
+        equal_to(("match", "period_end.end_after_term")),
+        "Real cards do not match an end past the term whatever the extension",
     )
 
 

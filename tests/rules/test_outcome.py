@@ -11,7 +11,7 @@ from app.domain.semantics import Inquiry
 from app.domain.status import Match, Mismatch, Review
 from app.domain.verdict import Ruling
 from app.rules.answers import Replies
-from app.rules.outcome import Doubt, Finding, Gap, Pending, Severed, Worst
+from app.rules.outcome import Doubt, Finding, Gap, Pending, Severed, Tagged, Worst
 from app.rules.wording import Comments
 
 
@@ -193,4 +193,30 @@ def test_severed_asks_the_semantic_judge_nothing() -> None:
         Severed("policy_missing").questions(Spot("3", "cargo")),
         equal_to(()),
         "Severed does not stay away from the semantic judge",
+    )
+
+
+def test_tagged_outcome_is_worded_by_the_templates_of_its_mark() -> None:
+    assert_that(
+        Tagged("absent", Finding(Match(), "filled", {}))
+        .verdict(
+            Spot("1", "beneficiary"),
+            Comments({"match": "Указано", "absent_match": "Указано, ГП молчит"}),
+            Replies((), ()),
+        )
+        .remark()
+        .comment(),
+        equal_to("Указано, ГП молчит"),
+        "Tagged does not word the outcome by the templates of its mark",
+    )
+
+
+def test_tagged_outcome_keeps_the_reason_of_the_inner_one() -> None:
+    assert_that(
+        Tagged("absent", Finding(Mismatch(), "unformed", {}))
+        .verdict(Spot("1", "beneficiary"), Comments({"mismatch": ""}), Replies((), ()))
+        .reason()
+        .code(),
+        equal_to("beneficiary.unformed"),
+        "Tagged does not keep the reason code of the inner outcome",
     )
