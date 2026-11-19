@@ -25,32 +25,6 @@ _COLORS = {"match": "FFD6F0D6", "mismatch": "FFF0D6D6", "review": "FFFFF3CD"}
 _STATUS = 4
 
 
-class Terms(Protocol):
-    """Special conditions of a policy as rows of a sheet (condition, source, priority) and the
-    reasons why none were found."""
-
-    def rows(self) -> tuple[tuple[str, str, str], ...]: ...
-
-    def problems(self) -> tuple[str, ...]: ...
-
-
-@final
-class Stated:
-    """Terms that are already known."""
-
-    __slots__ = ("_problems", "_rows")
-
-    def __init__(self, rows: tuple[tuple[str, str, str], ...], problems: tuple[str, ...]) -> None:
-        self._rows: Final = rows
-        self._problems: Final = problems
-
-    def rows(self) -> tuple[tuple[str, str, str], ...]:
-        return self._rows
-
-    def problems(self) -> tuple[str, ...]:
-        return self._problems
-
-
 class Result(Protocol):
     """Result file of the check of one declaration, in the layout of the answer form."""
 
@@ -61,23 +35,21 @@ class Result(Protocol):
 
 @final
 class Report:
-    """Result workbook: a row per shipment and per card of the declaration form, in the
-    order of the cards, coloured by status, and a second sheet with the special conditions
-    of the policy: condition, source and priority, or, when none were found, one row with the
-    reasons, so that «no conditions» never looks like «checked».
+    """Result workbook of one sheet: a row per shipment and per card of the declaration form,
+    in the order of the cards, coloured by status.
 
-    Every card must give exactly one verdict per shipment, otherwise the report fails.
+    Every card must give exactly one verdict per shipment, otherwise the report fails. A card
+    that answers a field of the declaration header once gives one verdict numbered by the
+    declaration itself; it takes the place of the first shipment and the other shipments get no
+    row of that card.
     """
 
-    __slots__ = ("_cards", "_declaration", "_policy", "_terms")
+    __slots__ = ("_cards", "_declaration", "_policy")
 
-    def __init__(
-        self, declaration: Declaration, policy: Policy, cards: tuple[Card, ...], terms: Terms
-    ) -> None:
+    def __init__(self, declaration: Declaration, policy: Policy, cards: tuple[Card, ...]) -> None:
         self._declaration: Final = declaration
         self._policy: Final = policy
         self._cards: Final = cards
-        self._terms: Final = terms
 
     def name(self) -> str:
         number = re.sub(r'[\\/:*?"<>|]', "_", self._declaration.number())
@@ -87,30 +59,7 @@ class Report:
         book = Workbook()
         book.remove(book.worksheets[0])
         self._result(book.create_sheet("Результат проверки"))
-        self._conditions(book.create_sheet("Особые условия"))
         book.save(path)
-
-    def _conditions(self, sheet: Worksheet) -> None:
-        sheet.append(("Условие", "Источник", "Приоритет"))
-        for cell in sheet[1]:
-            cell.font = Font(bold=True)
-        rows = self._terms.rows()
-        for row in rows or (
-            (
-                "Особые условия не найдены: " + "; ".join(self._terms.problems())
-                if self._terms.problems()
-                else "Особые условия не найдены",
-                "",
-                "",
-            ),
-        ):
-            sheet.append(row)
-        for index, width in enumerate((100, 50, 25)):
-            sheet.column_dimensions["ABC"[index]].width = width
-        for line in sheet.iter_rows():
-            for cell in line:
-                cell.alignment = Alignment(wrap_text=True, vertical="top")
-        sheet.freeze_panes = "A2"
 
     def _result(self, sheet: Worksheet) -> None:
         sheet.append(_HEADER)
@@ -142,10 +91,20 @@ class Report:
         if not chosen:
             raise ReportError(f"Ни одна карточка не относится к форме {form} декларации")
         verdicts = {card.field(): card.verdicts(self._declaration, self._policy) for card in chosen}
+        whole = self._declaration.number()
+        folded = {
+            field: found[0]
+            for field, given in verdicts.items()
+            for found in (tuple(each for each in given if each.place().same(Spot(whole, field))),)
+            if found and whole not in {each.number() for each in self._declaration.shipments()}
+        }
         return tuple(
-            (card, self._one(verdicts[card.field()], shipment.number(), card.field()))
-            for shipment in self._declaration.shipments()
+            (card, folded[card.field()])
+            if card.field() in folded
+            else (card, self._one(verdicts[card.field()], shipment.number(), card.field()))
+            for index, shipment in enumerate(self._declaration.shipments())
             for card in chosen
+            if index == 0 or card.field() not in folded
         )
 
     def _one(self, verdicts: tuple[Verdict, ...], shipment: str, field: str) -> Verdict:

@@ -1,5 +1,4 @@
 import random
-import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -10,8 +9,11 @@ from app.domain.card import Card
 from app.domain.declaration import Declaration
 from app.domain.policy import Policy, Vacant
 from app.domain.status import Match
+from app.domain.verdict import Verdict
+from app.reconcile.headed import Headed
+from app.reconcile.reconciliation import Carded
 from app.reports.errors import ReportError
-from app.reports.report import Report, Stated
+from app.reports.report import Report
 from app.rules.card import Ruled
 from app.rules.cards import Cards
 from app.rules.probe import Constant
@@ -22,6 +24,16 @@ from tests.rules.fakes import Mute, Paper
 
 def _cards(form: str) -> tuple[Card, ...]:
     return Cards(Path(__file__).resolve().parents[2] / "cards", Mute()).cards(form)
+
+
+class Deck:
+    """Deck of the given cards."""
+
+    def __init__(self, cards: tuple[Card, ...]) -> None:
+        self._cards = cards
+
+    def cards(self, _form: str) -> tuple[Card, ...]:
+        return self._cards
 
 
 def _vertical(number: str) -> Paper:
@@ -66,7 +78,7 @@ def _row(cargo: str) -> Mapping[str, tuple[str, ...]]:
 
 
 def _sheet(declaration: Declaration, policy: Policy, folder: Path) -> tuple[tuple[str, ...], ...]:
-    report = Report(declaration, policy, _cards(declaration.form()), Stated((), ()))
+    report = Report(declaration, policy, _cards(declaration.form()))
     report.save(folder / report.name())
     return tuple(
         tuple(str(value or "") for value in row)
@@ -203,7 +215,7 @@ def test_saved_rows_are_the_verdicts_of_the_cards(tmp_path: Path) -> None:
 
 
 def test_status_cells_are_coloured(tmp_path: Path) -> None:
-    report = Report(_vertical("304"), Vacant("1"), _cards("vertical"), Stated((), ()))
+    report = Report(_vertical("304"), Vacant("1"), _cards("vertical"))
     report.save(tmp_path / report.name())
     sheet = load_workbook(tmp_path / report.name()).worksheets[0]
     assert_that(
@@ -217,9 +229,7 @@ def test_status_cells_are_coloured(tmp_path: Path) -> None:
 
 
 def test_mismatch_cell_is_red(tmp_path: Path) -> None:
-    report = Report(
-        Paper("305", "psg", (_row("Бумага"),)), Vacant("1"), _cards("psg"), Stated((), ())
-    )
+    report = Report(Paper("305", "psg", (_row("Бумага"),)), Vacant("1"), _cards("psg"))
     report.save(tmp_path / report.name())
     assert_that(
         load_workbook(tmp_path / report.name()).worksheets[0].cell(7, 4).fill.fgColor.rgb,
@@ -229,7 +239,7 @@ def test_mismatch_cell_is_red(tmp_path: Path) -> None:
 
 
 def test_header_follows_the_answer_form(tmp_path: Path) -> None:
-    report = Report(_vertical("306"), Vacant("1"), _cards("vertical"), Stated((), ()))
+    report = Report(_vertical("306"), Vacant("1"), _cards("vertical"))
     report.save(tmp_path / report.name())
     assert_that(
         tuple(cell.value for cell in load_workbook(tmp_path / report.name()).worksheets[0][1]),
@@ -246,37 +256,60 @@ def test_header_follows_the_answer_form(tmp_path: Path) -> None:
     )
 
 
-def test_second_sheet_lists_the_special_conditions_with_source_and_priority(
-    tmp_path: Path,
-) -> None:
-    rows = (
-        (f"Условие {uuid.uuid4().hex}", "файл клиента", "выше"),
-        (f"Условие {uuid.uuid4().hex}", "общий файл", "обычный"),
-    )
-    report = Report(_vertical("307"), Vacant("1"), _cards("vertical"), Stated(rows, ()))
+def test_workbook_has_one_sheet(tmp_path: Path) -> None:
+    report = Report(_vertical("307"), Vacant("1"), _cards("vertical"))
     report.save(tmp_path / report.name())
-    sheet = load_workbook(tmp_path / report.name())["Особые условия"]
     assert_that(
-        tuple(sheet.iter_rows(values_only=True)),
-        equal_to((("Условие", "Источник", "Приоритет"), *rows)),
-        "Report does not list the conditions with their source and priority on the second sheet",
+        load_workbook(tmp_path / report.name()).sheetnames,
+        equal_to(["Результат проверки"]),
+        "Report writes a sheet besides the result of the check",
     )
 
 
-def test_second_sheet_tells_the_reasons_when_there_are_no_conditions(tmp_path: Path) -> None:
-    reason = uuid.uuid4().hex
-    report = Report(_vertical("310"), Vacant("1"), _cards("vertical"), Stated((), (reason, "ещё")))
+class _Given:
+    """Card whose verdicts are the ready ones of its field."""
+
+    def __init__(self, card: Card, verdicts: tuple[Verdict, ...]) -> None:
+        self._card = card
+        self._verdicts = verdicts
+
+    def field(self) -> str:
+        return self._card.field()
+
+    def covers(self, form: str) -> bool:
+        return self._card.covers(form)
+
+    def title(self, form: str) -> str:
+        return self._card.title(form)
+
+    def subject(self) -> str:
+        return self._card.subject()
+
+    def verdicts(self, _declaration: Declaration, _policy: Policy) -> tuple[Verdict, ...]:
+        return tuple(each for each in self._verdicts if each.place().field() == self._card.field())
+
+
+def test_header_fields_of_equal_rows_take_one_row_of_the_declaration(tmp_path: Path) -> None:
+    paper = Paper("311", "psg", (_row("Бумага"), _row("Мех")))
+    cards = _cards("psg")
+    found = Headed(Carded(Deck(cards))).findings(paper, Vacant("1")).verdicts()
+    report = Report(paper, Vacant("1"), tuple(_Given(card, found) for card in cards))
     report.save(tmp_path / report.name())
-    sheet = load_workbook(tmp_path / report.name())["Особые условия"]
+    rows = tuple(
+        row
+        for row in load_workbook(tmp_path / report.name())
+        .worksheets[0]
+        .iter_rows(min_row=2, values_only=True)
+    )
     assert_that(
-        tuple(sheet.iter_rows(min_row=2, values_only=True)),
-        equal_to(((f"Особые условия не найдены: {reason}; ещё", None, None),)),
-        "Report does not give the reasons in one row when no conditions are found",
+        (len(rows), [row[0] for row in rows[:2]], rows[2][0]),
+        equal_to((23, ["311", "311"], "311/1")),
+        "Report does not give one row of the declaration to the header fields",
     )
 
 
 def test_slash_in_the_number_does_not_break_the_file_name(tmp_path: Path) -> None:
-    report = Report(_vertical("13444-2/Р"), Vacant("1"), _cards("vertical"), Stated((), ()))
+    report = Report(_vertical("13444-2/Р"), Vacant("1"), _cards("vertical"))
     report.save(tmp_path / report.name())
     assert_that(
         tuple(path.name for path in tmp_path.iterdir()),
@@ -297,7 +330,6 @@ def test_card_without_a_verdict_for_a_row_fails_loudly(tmp_path: Path) -> None:
         _vertical("308"),
         Vacant("1"),
         (Ruled("sealing", {"vertical": "Пломбирование"}, "НЕ ОБЯЗАТЕЛЕН", _Silent()),),
-        Stated((), ()),
     )
     assert_that(
         lambda: report.save(tmp_path / report.name()),
@@ -318,7 +350,6 @@ def test_unrelated_cards_fail_loudly(tmp_path: Path) -> None:
                 Rowwise("sealing", Constant(Match(), "filled"), Comments({"match": ""}), Mute()),
             ),
         ),
-        Stated((), ()),
     )
     assert_that(
         lambda: report.save(tmp_path / report.name()),

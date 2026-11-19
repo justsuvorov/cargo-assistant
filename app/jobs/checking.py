@@ -32,6 +32,7 @@ from app.jobs.ownership import Holding
 from app.jobs.queue import Snapshot
 from app.jobs.versions import Versions
 from app.llm.errors import MisconfiguredError
+from app.reconcile.headed import Headed
 from app.reconcile.reconciliation import Carded, Findings, Reconciliation
 from app.rules.cards import Cards
 
@@ -259,7 +260,7 @@ class Folder:
         self._folder: Final = folder
 
     def reconciliation(self, semantics: Semantics) -> Reconciliation:
-        return Carded(Cards(self._folder, semantics))
+        return Headed(Carded(Cards(self._folder, semantics)))
 
 
 class Results(Protocol):
