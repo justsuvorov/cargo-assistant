@@ -99,8 +99,8 @@ def test_keeps_policy_when_other_file_is_unreadable(tmp_path: Path) -> None:
 
 def test_ignores_files_that_are_not_documents(tmp_path: Path) -> None:
     policy = _write(tmp_path / "a.docx", "Генеральный полис № 1", "Текст")
-    (tmp_path / "scan.pdf").write_bytes(b"%PDF")
-    outcome = Policies((policy, tmp_path / "scan.pdf"), tmp_path).survey()
+    (tmp_path / "scan.png").write_bytes(b"%PDF")
+    outcome = Policies((policy, tmp_path / "scan.png"), tmp_path).survey()
     assert_that(
         outcome.problems(),
         equal_to(()),
@@ -108,10 +108,10 @@ def test_ignores_files_that_are_not_documents(tmp_path: Path) -> None:
     )
 
 
-def test_error_mentions_scans_when_only_pdf_found(tmp_path: Path) -> None:
-    (tmp_path / "scan.pdf").write_bytes(b"%PDF")
+def test_error_mentions_scans_when_only_image_found(tmp_path: Path) -> None:
+    (tmp_path / "scan.png").write_bytes(b"%PDF")
     assert_that(
-        lambda: Policies((tmp_path / "scan.pdf",), tmp_path).survey(),
-        raises(UnreadableError, "scan.pdf"),
+        lambda: Policies((tmp_path / "scan.png",), tmp_path).survey(),
+        raises(UnreadableError, "scan.png"),
         "Policies do not mention a scan that cannot be read",
     )

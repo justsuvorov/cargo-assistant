@@ -52,9 +52,9 @@ def test_reads_docx_by_extension(tmp_path: Path) -> None:
 
 
 def test_refuses_unknown_extension(tmp_path: Path) -> None:
-    (tmp_path / "a.pdf").write_bytes(b"x")
+    (tmp_path / "a.xyz").write_bytes(b"x")
     assert_that(
-        lambda: Source(tmp_path / "a.pdf").sheets(),
+        lambda: Source(tmp_path / "a.xyz").sheets(),
         raises(UnreadableError, "не поддерживается"),
         "Source does not refuse a file of an unknown format",
     )

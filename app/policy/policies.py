@@ -7,8 +7,8 @@ from app.policy.outcome import Outcome, Result
 from app.policy.package import Paper
 from app.policy.title import Title
 
-_DOCUMENTS = frozenset({".doc", ".docx"})
-_SCANS = frozenset({".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"})
+_DOCUMENTS = frozenset({".doc", ".docx", ".pdf"})
+_SCANS = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
 
 
 @final

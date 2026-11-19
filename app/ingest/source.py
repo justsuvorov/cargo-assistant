@@ -5,12 +5,14 @@ from zipfile import BadZipFile
 
 from docx.opc.exceptions import PackageNotFoundError
 from openpyxl.utils.exceptions import InvalidFileException
+from pypdf.errors import PyPdfError
 from xlrd.biffh import XLRDError
 
 from app.domain.errors import UnreadableError
 from app.ingest.book import Book, Sheet
 from app.ingest.doc import Doc
 from app.ingest.docx import Docx
+from app.ingest.pdf import Pdf
 from app.ingest.xls import Xls
 from app.ingest.xlsx import Xlsx
 
@@ -30,7 +32,7 @@ class Unsupported:
 
 @final
 class Source:
-    """Book of a declaration file chosen by its extension: xlsx, xls, docx or doc."""
+    """Book of a declaration file chosen by its extension: xlsx, xls, docx, doc or pdf."""
 
     __slots__ = ("_path",)
 
@@ -48,6 +50,7 @@ class Source:
             XLRDError,
             PackageNotFoundError,
             InvalidFileException,
+            PyPdfError,
         ) as error:
             raise UnreadableError(f"Файл {self._path.name} не удалось прочитать") from error
 
@@ -58,5 +61,6 @@ class Source:
             ".xls": Xls,
             ".docx": Docx,
             ".doc": Doc,
+            ".pdf": Pdf,
         }
         return formats.get(self._path.suffix.lower(), Unsupported)(self._path)

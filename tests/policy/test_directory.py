@@ -16,6 +16,48 @@ def _write(path: Path, *lines: str) -> None:
     document.save(str(path))
 
 
+def _pdf(path: Path, *pages: tuple[str, ...]) -> None:
+    chars = sorted({char for page in pages for line in page for char in line})
+    code = {char: index for index, char in enumerate(chars, start=1)}
+    mapping = "\n".join(f"<{code[char]:02X}> <{ord(char):04X}>" for char in chars)
+    cmap = (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+        "1 begincodespacerange <00> <FF> endcodespacerange\n"
+        f"{len(chars)} beginbfchar\n{mapping}\nendbfchar\n"
+        "endcmap CMapName currentdict /CMap defineresource pop end end"
+    )
+    count = len(pages)
+    bodies = {1: "<< /Type /Catalog /Pages 2 0 R >>"}
+    kids = " ".join(f"{3 + 2 * number} 0 R" for number in range(count))
+    bodies[2] = f"<< /Type /Pages /Count {count} /Kids [{kids}] >>"
+    for number, page in enumerate(pages):
+        shown = "".join(
+            "<" + "".join(f"{code[char]:02X}" for char in line) + "> Tj T*\n" for line in page
+        )
+        stream = f"BT /F1 12 Tf 14 TL 50 800 Td\n{shown}ET" if page else ""
+        bodies[3 + 2 * number] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {4 + 2 * number} 0 R"
+            f" /Resources << /Font << /F1 {3 + 2 * count} 0 R >> >> >>"
+        )
+        bodies[4 + 2 * number] = f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream"
+    bodies[3 + 2 * count] = (
+        f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {4 + 2 * count} 0 R >>"
+    )
+    bodies[4 + 2 * count] = f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream"
+    data = b"%PDF-1.4\n"
+    offsets = []
+    for number in sorted(bodies):
+        offsets.append(len(data))
+        data += f"{number} 0 obj\n{bodies[number]}\nendobj\n".encode("latin-1")
+    table = "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
+    data += (
+        f"xref\n0 {len(bodies) + 1}\n0000000000 65535 f \n{table}"
+        f"trailer\n<< /Size {len(bodies) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n"
+    ).encode("latin-1")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
 def _policy(path: Path) -> None:
     _write(path, "Генеральный полис № 9X13GR0001 страхования грузов", "г. Город", "Условия")
 
@@ -93,7 +135,7 @@ def test_collects_problems_of_all_parts_in_one_list(tmp_path: Path) -> None:
         "Настоящее Дополнительное соглашение вступает в силу с   .  .2026 г.",
     )
     (tmp_path / "Перевозчики").mkdir()
-    (tmp_path / "Перевозчики" / "c.pdf").write_bytes(b"%PDF")
+    (tmp_path / "Перевозчики" / "c.png").write_bytes(b"x")
     assert_that(
         len(Directory(tmp_path).package().problems()),
         equal_to(2),
@@ -144,4 +186,70 @@ def test_reads_english_policy_and_amendment(tmp_path: Path) -> None:
         [(item.number(), item.effective(), item.scope()) for item in package.amendments()],
         equal_to([(3, date(2020, 11, 27), ("12", "13"))]),
         "Directory does not read an English policy folder",
+    )
+
+
+def test_reads_policy_and_amendment_given_as_pdf_with_text(tmp_path: Path) -> None:
+    _pdf(
+        tmp_path / "ГП" / "p.pdf", ("Генеральный полис № 9X13GR0001 страхования грузов", "Условия")
+    )
+    _pdf(
+        tmp_path / "ДС" / "ds1.pdf",
+        (
+            "Дополнительное соглашение № 9X13GR0001-D00001",
+            "к Генеральному полису страхования грузов № 9X13GR0001 от 20.10.2017 г.",
+            "г. Город «26» ноября 2020 г.",
+            "Настоящее Дополнительное соглашение вступает в силу с 27.11.2020 г.",
+        ),
+    )
+    package = Directory(tmp_path).package()
+    assert_that(
+        (package.policy().reference(), [item.number() for item in package.amendments()]),
+        equal_to(("ГП/p.pdf", [1])),
+        "Directory does not read the policy and the amendment that are pdf files with text",
+    )
+
+
+def test_names_scanned_amendment_in_problems_without_failing(tmp_path: Path) -> None:
+    _policy(tmp_path / "p.docx")
+    _pdf(tmp_path / "ДС" / "scan.pdf", ())
+    package = Directory(tmp_path).package()
+    assert_that(
+        [problem for problem in package.problems() if "PDF без текстового слоя" in problem],
+        contains_exactly("scan.pdf: PDF без текстового слоя, документ не прочитан (ДС/scan.pdf)"),
+        "Directory does not name a pdf without a text layer in problems",
+    )
+
+
+def test_takes_carriers_from_the_last_amendment_with_carriers_in_its_name(tmp_path: Path) -> None:
+    _policy(tmp_path / "p.docx")
+    _agreement(tmp_path / "ДС" / "ДС 3 перевозчики" / "a.docx", 3, declarations="Перевозчик Третий")
+    _agreement(tmp_path / "ДС" / "ДС 5" / "Перевозчики ДС.docx", 5, declarations="Перевозчик Пятый")
+    _agreement(tmp_path / "ДС" / "ДС 9" / "b.docx", 9, declarations="Перевозчик Девятый")
+    (tmp_path / "Перевозчики").mkdir()
+    (tmp_path / "Перевозчики" / "c.txt").write_text("Перевозчик Папка", encoding="utf-8")
+    carriers = Directory(tmp_path).package().carriers()
+    assert_that(
+        (
+            "Перевозчик Пятый" in carriers,
+            "Перевозчик Третий" in carriers,
+            "Перевозчик Девятый" in carriers,
+            "Перевозчик Папка" in carriers,
+        ),
+        equal_to((True, False, False, False)),
+        "Directory does not take carriers from the last amendment named after carriers",
+    )
+
+
+def test_keeps_carriers_of_the_folder_when_no_amendment_is_named_after_carriers(
+    tmp_path: Path,
+) -> None:
+    _policy(tmp_path / "p.docx")
+    _agreement(tmp_path / "ДС" / "1" / "a.docx", 1, declarations="Перевозчик Первый")
+    (tmp_path / "Перевозчики").mkdir()
+    (tmp_path / "Перевозчики" / "c.txt").write_text("Перевозчик Папка", encoding="utf-8")
+    assert_that(
+        Directory(tmp_path).package().carriers(),
+        equal_to(("Перевозчик Папка",)),
+        "Directory does not keep the carriers of the folder when no amendment names carriers",
     )
