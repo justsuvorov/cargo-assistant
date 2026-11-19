@@ -105,7 +105,8 @@ clause: term                      # ключ пункта в профиле по
 check: date_range                 # exact | fuzzy | date_range | lte_limit | filled | in_list | conditional | semantic
 rule: "…"                         # правило словами; для semantic уходит в промпт
 params: {…}                       # параметры типа проверки
-                                  #   date_range: bounds, extension, end_before_start (правило 6)
+                                  #   date_range: bounds, end_before_start, end_after_term (правило 6)
+                                  #   absent: filled | match | mismatch | review (правило 8)
                                   #   filled (shape: party): legal_forms, foreign_forms, party (правило 7)
 if_empty: mismatch                # match | mismatch | skip | review
 comments:                         # шаблоны: {reference}, {entry}, {amount}, {limit}, {policy_start}, {policy_end}
@@ -119,7 +120,7 @@ clarify: […]                      # что уточнить у ФСЦ
 
 Общие правила движка (одинаковы для всех карточек):
 1. Пустое поле (`Blank` или значение из `blank_words`) → статус из `if_empty`, проверка не
-   запускается.
+   запускается. `conditional` без `then_if_empty` проверяет пустое поле до условия `when`.
 2. **Особые условия клиента.** Перед проверкой движок спрашивает пункт
    `accepted.<ключ поля>`. Если значение поля совпадает с одним из принятых значений
    (нечётко) — «совпадает» со ссылкой на особые условия. Пример: «в соответствии с п.8 ГП»
@@ -144,6 +145,8 @@ clarify: […]                      # что уточнить у ФСЦ
    (ПСГ, `period_end`) берётся из строки перевозки. Окончание, равное началу, — не ошибка.
    Нераспознанные даты идут дальше по обычной цепочке и дают `unreadable` или `clause.*`.
    Проверка стоит после особых условий (правило 2).
+   Окончание позже срока ГП — статус из `params.end_after_term` (обязателен при `end` в
+   `bounds`), код `<поле>.end_after_term`; пункт `term_extension` не запрашивается (D-56).
 7. **Наименование с ОПФ (`filled`, `shape: party`, D-36).** Карточка задаёт `legal_forms`,
    `foreign_forms` и `party` — статусы (`match | mismatch | review`) четырёх случаев:
    `foreign` — иностранная ОПФ с наименованием; `fused` — ОПФ, слитая со следующим словом
@@ -152,6 +155,10 @@ clarify: […]                      # что уточнить у ФСЦ
    без ОПФ. ОПФ из `legal_forms` с наименованием — «совпадает» (`filled`), ОПФ без
    наименования — «не совпадает» (`incomplete`). Код причины — `<поле>.<случай>`, комментарий —
    `comments.<случай>`, иначе шаблон статуса. Без всех четырёх статусов карточка не загружается.
+8. **Пункт полиса отсутствует (`params.absent`, D-58).** Если карточка задаёт `absent`, отсутствие
+   пункта `clause` в профиле не даёт `clause.absent`, а запускает ветку `absent` (проверка `filled`
+   или статус). Статус и код причины — от ветки, комментарий — шаблон `absent_<исход>` или
+   `absent_<статус>`, иначе обычный. При `Unbound` — как в правиле 4.
 
 ## 4. Профиль полиса
 
