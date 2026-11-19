@@ -422,8 +422,26 @@ def test_answer_cut_by_token_limit_gives_review_to_every_place_of_the_card() -> 
     )
 
 
+class Tally:
+    """Model double that answers every purpose with no judgements and counts the calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.lock = threading.Lock()
+
+    def answer[T: BaseModel](
+        self, _purpose: str, _messages: tuple[Message, ...], schema: type[T]
+    ) -> T:
+        with self.lock:
+            self.calls += 1
+        return schema.model_validate_json('{"answers": []}')
+
+    def count(self) -> int:
+        return self.calls
+
+
 def _packed(rows: int, packs: int, size: int) -> int:
-    model = FakeModel({"semantic.cargo+departure+destination": '{"answers": []}'})
+    model = Tally()
     Bench(model, _journal(), packs, size).verdicts(
         tuple(
             _question(row, field, uuid.uuid4().hex)

@@ -55,29 +55,29 @@ class Errand:
         self._brief: Final = brief
 
     def verdicts(self) -> tuple[Verdict, ...]:
-        field = "+".join(dict.fromkeys(question.place().field() for question in self._questions))
+        fields = "+".join(dict.fromkeys(question.place().field() for question in self._questions))
         try:
             judgements = self._model.answer(
-                f"semantic.{field}", self._brief.messages(self._questions), Judgements
+                f"semantic.{fields}", self._brief.messages(self._questions), Judgements
             )
         except MalformedError:
             return self._failed(
-                field, "llm.invalid_json", "ответ модели не прошёл проверку по схеме"
+                fields, "llm.invalid_json", "ответ модели не прошёл проверку по схеме"
             )
         except TruncatedError:
-            return self._failed(field, "llm.truncated", "ответ модели обрезан по пределу длины")
+            return self._failed(fields, "llm.truncated", "ответ модели обрезан по пределу длины")
         except UnavailableError:
-            return self._failed(field, "llm.unavailable", "модель не ответила")
-        return self._placed(field, judgements)
+            return self._failed(fields, "llm.unavailable", "модель не ответила")
+        return self._placed(fields, judgements)
 
-    def _failed(self, field: str, code: str, comment: str) -> tuple[Verdict, ...]:
-        self._note(field, code, len(self._questions))
+    def _failed(self, fields: str, code: str, comment: str) -> tuple[Verdict, ...]:
+        self._note(fields, code, len(self._questions))
         return tuple(
             _failure(question, code, f"Смысловая проверка не выполнена: {comment}")
             for question in self._questions
         )
 
-    def _placed(self, field: str, judgements: Judgements) -> tuple[Verdict, ...]:
+    def _placed(self, fields: str, judgements: Judgements) -> tuple[Verdict, ...]:
         found: dict[int, Judgement] = {}
         for judgement in judgements.answers:
             found.setdefault(judgement.id, judgement)
@@ -93,15 +93,15 @@ class Errand:
             for index, question in enumerate(self._questions, start=1)
         )
         self._note(
-            field,
+            fields,
             "success",
             sum(1 for index in range(1, len(self._questions) + 1) if index not in found),
         )
         return verdicts
 
-    def _note(self, field: str, outcome: str, dropped: int) -> None:
+    def _note(self, fields: str, outcome: str, dropped: int) -> None:
         self._journal.info(
-            f"Смысловая проверка полей {field}: вопросов {len(self._questions)}, "
+            f"Смысловая проверка полей {fields}: вопросов {len(self._questions)}, "
             f"исход {outcome}, без ответа {dropped}",
             0,
             0,
