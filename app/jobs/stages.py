@@ -293,12 +293,13 @@ class Building:
         folder: Shelf[Path] = Shelf()
         package: Shelf[Package] = Shelf()
         profile: Shelf[Profile] = Shelf()
+        prompt: Shelf[str] = Shelf()
         return (
             Fetching(self._bench, self._packages, folder),
             Converting(self._bench, folder, self._journal),
             Reading(folder, package, self._journal),
-            Extracting(self._models, package, profile),
-            Saving(self._folio, self._packages, package, profile, self._journal),
+            Extracting(self._models, package, profile, prompt),
+            Saving(self._folio, self._packages, package, (profile, prompt), self._journal),
         )
 
 

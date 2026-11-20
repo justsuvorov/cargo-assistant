@@ -334,7 +334,7 @@ async def add_clauses(config: EnvSettings) -> None:
             key: [{"source": "ГП п. 1", "effective": "2026-01-15"}]
             for key in ("beneficiary_named", "beneficiary_open", "premium_rate", "term_extension")
         }
-        row.body = {**row.body, "clauses": {**row.body["clauses"], **clauses}}
+        row.body = {**row.body, "clauses": clauses}
         await session.commit()
     await database.close()
 

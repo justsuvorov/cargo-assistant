@@ -135,18 +135,18 @@ async def edit(
     await policy_of(request, who, policy_id)
     form = await request.form()
     try:
-        current = (await services(request).folio.latest(policy_id)).profile
+        latest = await services(request).folio.latest(policy_id)
     except SchemaVersionError as error:
         return await body(request, who, policy_id, str(error), status=409)
     try:
-        saved = merged(form, current)
+        saved = merged(form, latest.profile)
     except ValidationError as error:
         first = error.errors()[0]
         place = ".".join(str(part) for part in first["loc"])
         return await body(
             request, who, policy_id, f"Правки не приняты: {place}: {first['msg']}", status=422
         )
-    await services(request).folio.draft(policy_id, saved)
+    await services(request).folio.draft(policy_id, saved, latest.prompt)
     return RedirectResponse(f"/policies/{policy_id}", status_code=303)
 
 

@@ -376,3 +376,21 @@ def test_refuses_two_profiles_of_a_policy_with_one_version(tmp_path: Path) -> No
         equal_to(True),
         "Two profiles of one policy with the same version are not refused",
     )
+
+
+async def keeps_the_prompt_version_with_the_profile(tmp_path: Path) -> tuple[bool, bool]:
+    database, policy = await prepare(tmp_path)
+    folio = Folios(database, Utc())
+    prompt = f"profile-{uuid.uuid4().hex[:6]}"
+    await folio.draft(policy, profile("A", date(2025, 1, 1), "B"), prompt)
+    found = ((await folio.latest(policy)).prompt, (await folio.taken(policy)).prompt)
+    await database.close()
+    return found[0] == prompt, found[1] == prompt
+
+
+def test_keeps_the_prompt_version_with_the_profile(tmp_path: Path) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(keeps_the_prompt_version_with_the_profile(tmp_path), 30)),
+        equal_to((True, True)),
+        "Version of the extraction prompt does not stay with the saved profile",
+    )

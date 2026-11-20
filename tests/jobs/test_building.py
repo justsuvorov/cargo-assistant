@@ -152,6 +152,22 @@ async def times_every_stage_of_the_build(tmp_path: Path) -> list[str]:
     return sorted(snapshot.timings)
 
 
+async def saves_the_prompt_version_with_the_draft(tmp_path: Path) -> str:
+    answers = {"profile.policy": json.dumps({"passages": []})}
+    database, policy, _ = await build(tmp_path, package("77")[:1], FakeModel(answers))
+    prompt = (await Folios(database, Utc()).latest(policy)).prompt
+    await database.close()
+    return prompt
+
+
+def test_saves_the_prompt_version_with_the_draft(tmp_path: Path) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(saves_the_prompt_version_with_the_draft(tmp_path), 60)),
+        equal_to("profile-2"),
+        "Build job does not save the version of the extraction prompt with the draft",
+    )
+
+
 def test_times_every_stage_of_the_build(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(times_every_stage_of_the_build(tmp_path), 60)),

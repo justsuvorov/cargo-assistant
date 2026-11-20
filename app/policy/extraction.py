@@ -469,7 +469,6 @@ class Extraction:
         )
 
     def version(self) -> str:
-        # @todo #49:30min Хранить версию промпта извлечения с профилем, решает оркестратор
         return "profile-2"
 
     def _base(self) -> Findings:

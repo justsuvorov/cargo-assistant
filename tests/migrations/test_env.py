@@ -452,3 +452,27 @@ def test_refuses_duplicates_and_migrates_down_and_up_on_postgres() -> None:
         equal_to(((True, True, True), False, False, True, True)),
         "Postgres does not refuse duplicates or migration 0009 does not go down and up",
     )
+
+
+def test_adds_the_prompt_version_of_a_profile_and_takes_it_away_on_downgrade(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite+aiosqlite:///{tmp_path / 'p.db'}"
+    command.upgrade(scripted(url), "0011")
+    with sqlite3.connect(tmp_path / "p.db") as connection:
+        connection.execute("INSERT INTO policies (id, owner, package_sha) VALUES (1, 'u', 's')")
+        connection.execute(
+            "INSERT INTO policy_profiles (id, policy_id, version, body, status, approved_by)"
+            " VALUES (1, 1, 1, '{}', 'draft', '')"
+        )
+    command.upgrade(scripted(url), "head")
+    with sqlite3.connect(tmp_path / "p.db") as connection:
+        kept = connection.execute("SELECT prompt_version FROM policy_profiles").fetchone()[0]
+    command.downgrade(scripted(url), "0011")
+    with sqlite3.connect(tmp_path / "p.db") as connection:
+        names = {row[1] for row in connection.execute("PRAGMA table_info(policy_profiles)")}
+    assert_that(
+        (kept, "prompt_version" in names),
+        equal_to(("", False)),
+        "Migration 0012 does not keep old profiles with an empty prompt or go down",
+    )

@@ -55,7 +55,6 @@ class Deck:
     def cards(self, _form: str) -> tuple[Fixed, ...]:
         return (Fixed("insurer", by_row=self._by_row), Fixed("cargo", by_row=True))
 
-
     def header(self, _form: str) -> frozenset[str]:
         return frozenset({"insurer"})
 

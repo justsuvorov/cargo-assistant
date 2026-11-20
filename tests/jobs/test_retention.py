@@ -16,7 +16,7 @@ from app.jobs.models import (
     LLMCall,
     WorkerHeartbeat,
 )
-from app.jobs.retention import Both, Cached, Monthly
+from app.jobs.retention import Both, Cached, Forgotten, Monthly
 
 
 class Fixed:
@@ -143,4 +143,31 @@ def test_removes_converted_files_older_than_the_days_and_keeps_the_rest(tmp_path
         (removed, sorted(path.name for path in cache.iterdir())),
         equal_to((1, ["edge", "new"])),
         "Cache is not cut exactly at the number of days",
+    )
+
+
+def test_removes_forgotten_incoming_folders_older_than_a_day_and_keeps_the_rest(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 10, 12, 0)
+    edge = (now - timedelta(days=1)).replace(tzinfo=UTC).timestamp()
+    for name, moment in (("old", edge - 1), ("edge", edge), ("new", edge + 1)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "part").write_bytes(b"x")
+        os.utime(tmp_path / name, (moment, moment))
+    removed = asyncio.run(asyncio.wait_for(Forgotten(tmp_path, Fixed(now)).purge(), 5))
+    assert_that(
+        (removed, sorted(path.name for path in tmp_path.iterdir())),
+        equal_to((1, ["edge", "new"])),
+        "Incoming folders are not cut exactly at a day",
+    )
+
+
+def test_removes_nothing_when_the_incoming_folder_does_not_exist(tmp_path: Path) -> None:
+    assert_that(
+        asyncio.run(
+            asyncio.wait_for(Forgotten(tmp_path / "none", Fixed(datetime(2026, 11, 10))).purge(), 5)
+        ),
+        equal_to(0),
+        "Retention of a missing incoming folder does not remove nothing",
     )

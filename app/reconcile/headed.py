@@ -13,11 +13,12 @@ from app.rules.cards import Headers
 class Headed:
     """Reconciliation that answers the fields of the header of a declaration once.
 
-    A declaration of the table form with several shipment rows states the insurer, the policy and
-    the beneficiary for all of them; which fields are such is said by the cards, as the header. When such a field has the same value and the same verdict in
-    every row, the verdicts are folded into one that takes the number of the declaration, without
-    the row suffix, and stands where the first row would have it. When the rows differ in the
-    value or in the verdict, every row keeps its own verdict, so that no disagreement is lost.
+    A declaration of the table form with several shipment rows states some fields once for all of
+    them; the cards name these fields as the header (scope header). When such a field has the
+    same value and the same verdict in every row, the verdicts are folded into one that takes the
+    number of the declaration, without the row suffix, and stands where the first row would have
+    it. When the rows differ in the value or in the verdict, every row keeps its own verdict, so
+    that no disagreement is lost.
     """
 
     __slots__ = ("_headers", "_inner")

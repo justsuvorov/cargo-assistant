@@ -1,5 +1,6 @@
 import asyncio
 import calendar
+import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, Protocol, final
@@ -47,6 +48,29 @@ class Cached:
     async def purge(self) -> int:
         edge = (self._clock.now() - timedelta(days=self._days)).replace(tzinfo=UTC).timestamp()
         return await asyncio.to_thread(Conversions(self._home).sweep, edge)
+
+
+@final
+class Forgotten:
+    """Retention of the folders of unfinished uploads: a folder of the incoming place changed
+    earlier than a day ago is a leftover of a request that died, and it is removed with its
+    files."""
+
+    __slots__ = ("_clock", "_incoming")
+
+    def __init__(self, incoming: Path, clock: Clock) -> None:
+        self._incoming: Final = incoming
+        self._clock: Final = clock
+
+    async def purge(self) -> int:
+        edge = (self._clock.now() - timedelta(days=1)).replace(tzinfo=UTC).timestamp()
+        return await asyncio.to_thread(self._sweep, edge)
+
+    def _sweep(self, edge: float) -> int:
+        old = [path for path in sorted(self._incoming.glob("*")) if path.stat().st_mtime < edge]
+        for path in old:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        return len(old)
 
 
 @final

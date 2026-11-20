@@ -323,6 +323,7 @@ class Tabled:
             declaration.cards_version = versions.cards()[:64]
             declaration.profile_version = taken.version
             declaration.profile_status = taken.status
+            declaration.profile_prompt_version = taken.prompt[:64]
             declaration.model = versions.model()[:128]
             await session.commit()
 
@@ -442,8 +443,9 @@ class Checking:
 
 @final
 class Judging:
-    """Stage that gives the recorded semantic questions to the judge, one batch per card, in a
-    pool of threads of its own, and then rebuilds the verdicts of the declaration with the answers.
+    """Stage that gives the recorded semantic questions to the judge, one batch per card or per
+    semantic pack (pack), in a pool of threads of its own, and then rebuilds the verdicts of the declaration with the
+    answers.
 
     A declaration without semantic questions passes through without touching the judge. The pool
     is separate from the one that reads declarations, so slow model calls delay no other job.

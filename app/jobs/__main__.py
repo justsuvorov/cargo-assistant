@@ -16,7 +16,7 @@ from app.jobs.gateway import Gateway, Tracked
 from app.jobs.logbook import Careful, Journaled, Local
 from app.jobs.packages import Shelving
 from app.jobs.queue import Queue
-from app.jobs.retention import Both, Cached, Monthly
+from app.jobs.retention import Both, Cached, Forgotten, Monthly
 from app.jobs.stages import Benches, Building, Kit, Routed, Standard
 from app.jobs.versions import Fingerprint, Stamp
 from app.jobs.worker import Shift
@@ -82,8 +82,11 @@ async def run() -> None:
             Local(version),
             stamp,
             Both(
-                Monthly(database, Utc(), settings.months()),
-                Cached(settings.soffice(), Utc(), settings.cache_days()),
+                Both(
+                    Monthly(database, Utc(), settings.months()),
+                    Cached(settings.soffice(), Utc(), settings.cache_days()),
+                ),
+                Forgotten(settings.incoming(), Utc()),
             ),
         ),
         journal,
