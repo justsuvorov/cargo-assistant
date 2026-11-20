@@ -13,7 +13,7 @@ from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.jobs.models import Base
-from migrations.monitoring import Views
+from migrations.monitoring import FAILED_CODES, Views
 
 pytestmark = [
     pytest.mark.postgres,
@@ -605,4 +605,157 @@ def test_exposes_no_error_text_file_name_or_field_value_in_any_view() -> None:
         ),
         equal_to(([], set())),
         "Views do not hide an error text, a file name and a field value",
+    )
+
+
+def filing(number: int, expected: int, answered: int, age: float = 60) -> str:
+    return (
+        "INSERT INTO declarations (id, owner, file_name, file_key, number, form, shipments,"
+        " month, result_key, created_at, places_expected, places_answered) VALUES"
+        f" ({number}, 'g', 'n', '', '', '', 1, '', '', {ago(age)}, {expected}, {answered})"
+    )
+
+
+def verdict(number: int, of: int, field: str, status: str = "match", reason: str = "ok") -> str:
+    return (
+        "INSERT INTO check_results (id, declaration_id, line, field, status, reason, clause,"
+        f" comment, source, correction, created_at) VALUES ({number}, {of}, '{number}', '{field}',"
+        f" '{status}', '{reason}', '', '', 'rule', '', {ago(60)})"
+    )
+
+
+def call(number: int, outcome: str, purpose: str = "semantic.cargo", age: float = 60) -> str:
+    return (
+        "INSERT INTO llm_calls (id, purpose, prompt_hash, tokens_in, tokens_out, latency, valid,"
+        f" outcome, provider, model, subject, questions, dropped, created_at) VALUES ({number},"
+        f" '{purpose}', 'h', 10, 5, 0.5, {outcome == 'success'}, '{outcome}', 'p', 'm', '', 0, 0,"
+        f" {ago(age)})"
+    )
+
+
+def test_gives_completeness_of_places_by_day() -> None:
+    with scratch() as url:
+        sql(url, filing(1, 10, 9), filing(2, 10, 10), filing(3, 0, 0))
+        rows = sql(
+            url,
+            "SELECT declarations, expected, answered, completeness"
+            " FROM monitoring.v_completeness_daily",
+        )
+    assert_that(
+        [tuple(row.values()) for row in rows],
+        equal_to([(2, 20, 19, 0.95)]),
+        "Completeness view does not sum places of declarations that expect places",
+    )
+
+
+def test_counts_model_calls_by_purpose_and_outcome() -> None:
+    with scratch() as url:
+        sql(
+            url,
+            call(1, "success"),
+            call(2, "success"),
+            call(3, "invalid_json"),
+            call(4, "unavailable"),
+            call(5, "success", purpose="semantic.route"),
+        )
+        rows = sql(
+            url,
+            "SELECT purpose, calls, success, rejected, unavailable"
+            " FROM monitoring.v_llm_calls_daily ORDER BY purpose",
+        )
+    assert_that(
+        [tuple(row.values()) for row in rows],
+        equal_to([("semantic.cargo", 4, 2, 1, 1), ("semantic.route", 1, 1, 0, 0)]),
+        "Calls view does not count calls by purpose and outcome",
+    )
+
+
+def test_counts_failed_chunks_by_reason_from_results() -> None:
+    with scratch() as url:
+        sql(
+            url,
+            filing(1, 3, 3),
+            verdict(1, 1, "cargo", "review", "llm.truncated"),
+            verdict(2, 1, "cargo", "review", "llm.truncated"),
+            verdict(3, 1, "route", "review", "llm.unanswered"),
+            verdict(4, 1, "route", "match", "ok"),
+        )
+        rows = sql(url, "SELECT reason, chunks, places FROM monitoring.v_llm_failures_daily")
+    assert_that(
+        [tuple(row.values()) for row in rows],
+        equal_to([("llm.truncated", 1, 2)]),
+        "Failures view does not count one chunk for the places of one failed pack",
+    )
+
+
+def test_keeps_failed_codes_of_alerts_among_codes_of_the_bench() -> None:
+    source = (Path(__file__).parents[2] / "app" / "semantic" / "bench.py").read_text("utf-8")
+    assert_that(
+        [code for code in FAILED_CODES if f'"{code}"' not in source],
+        equal_to([]),
+        "Failed codes of monitoring are not codes that the bench writes to results",
+    )
+
+
+def test_fires_low_completeness_below_ninety_five_percent_of_places_in_an_hour() -> None:
+    with scratch() as url:
+        none = firing(url, "low_completeness_1h")
+        sql(url, filing(1, 100, 95))
+        exact = firing(url, "low_completeness_1h")
+        sql(url, "UPDATE declarations SET places_answered = 94")
+        below = firing(url, "low_completeness_1h")
+        sql(url, "UPDATE declarations SET created_at = " + ago(4000))
+        old = firing(url, "low_completeness_1h")
+    assert_that(
+        (none, exact, below, old),
+        equal_to((0, 0, 1, 0)),
+        "Completeness alert does not fire only below ninety five percent in the last hour",
+    )
+
+
+def test_fires_failed_chunks_for_a_failed_model_call_in_the_last_hour() -> None:
+    with scratch() as url:
+        sql(url, filing(1, 2, 2), verdict(1, 1, "cargo", "review", "llm.unanswered"))
+        unanswered = firing(url, "failed_chunks_1h")
+        sql(url, verdict(2, 1, "cargo", "review", "llm.unavailable"))
+        failed = firing(url, "failed_chunks_1h")
+        sql(url, "UPDATE check_results SET created_at = " + ago(4000))
+        old = firing(url, "failed_chunks_1h")
+    assert_that(
+        (unanswered, failed, old),
+        equal_to((0, 1, 0)),
+        "Chunks alert does not fire only for a failed call in the last hour",
+    )
+
+
+def bulk(count: int, status: str, age: float) -> str:
+    return (
+        "INSERT INTO check_results (declaration_id, line, field, status, reason, clause, comment,"
+        " source, correction, created_at)"
+        f" SELECT 1, '{status}{age}-' || g, 'f', '{status}', 'ok', '', '', 'rule', '',"
+        f" {ago(age)}"
+        f" FROM generate_series(1, {count}) g"
+    )
+
+
+def test_fires_status_shift_above_twenty_points_with_five_hundred_places() -> None:
+    with scratch() as url:
+        sql(url, filing(1, 1, 1), bulk(300, "match", 86400), bulk(100, "match", 60))
+        sql(url, bulk(40, "mismatch", 60))
+        small = firing(url, "status_shift")
+        sql(url, bulk(60, "match", 86401))
+        over = firing(url, "status_shift")
+        sql(
+            url,
+            "DELETE FROM check_results WHERE status = 'mismatch'",
+            bulk(30, "mismatch", 60),
+            bulk(20, "match", 86402),
+        )
+        under = firing(url, "status_shift")
+        sql(url, "DELETE FROM check_results WHERE created_at > " + ago(3600))
+        quiet = firing(url, "status_shift")
+    assert_that(
+        (small, over, under, quiet),
+        equal_to((0, 1, 0, 0)),
+        "Shift alert does not fire only above twenty points with five hundred places in a month",
     )
