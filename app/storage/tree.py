@@ -1,6 +1,6 @@
 from typing import Final, Protocol, final
 
-from app.storage.archive import Blob, Stored
+from app.storage.archive import Stored
 from app.storage.relative import Relative
 
 
@@ -29,7 +29,7 @@ class Tree:
     def files(self) -> tuple[Stored, ...]:
         kept, wrapped = self._kept()
         return tuple(
-            Blob(path.path().split("/", 1)[1] if wrapped else path.path(), file.data())
+            file.named(path.path().split("/", 1)[1] if wrapped else path.path())
             for path, file in kept
         )
 
