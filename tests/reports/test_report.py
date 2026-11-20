@@ -292,7 +292,8 @@ class _Given:
 def test_header_fields_of_equal_rows_take_one_row_of_the_declaration(tmp_path: Path) -> None:
     paper = Paper("311", "psg", (_row("Бумага"), _row("Мех")))
     cards = _cards("psg")
-    found = Headed(Carded(Deck(cards))).findings(paper, Vacant("1")).verdicts()
+    headers = Cards(Path(__file__).resolve().parents[2] / "cards", Mute())
+    found = Headed(Carded(Deck(cards)), headers).findings(paper, Vacant("1")).verdicts()
     report = Report(paper, Vacant("1"), tuple(_Given(card, found) for card in cards))
     report.save(tmp_path / report.name())
     rows = tuple(

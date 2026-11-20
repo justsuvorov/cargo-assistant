@@ -6,8 +6,7 @@ from app.domain.place import Spot
 from app.domain.policy import Policy
 from app.domain.verdict import Ruling, Verdict
 from app.reconcile.reconciliation import Findings, Found, Reconciliation
-
-_HEADER = frozenset({"insurer", "policy", "beneficiary"})
+from app.rules.cards import Headers
 
 
 @final
@@ -15,16 +14,17 @@ class Headed:
     """Reconciliation that answers the fields of the header of a declaration once.
 
     A declaration of the table form with several shipment rows states the insurer, the policy and
-    the beneficiary for all of them. When such a field has the same value and the same verdict in
+    the beneficiary for all of them; which fields are such is said by the cards, as the header. When such a field has the same value and the same verdict in
     every row, the verdicts are folded into one that takes the number of the declaration, without
     the row suffix, and stands where the first row would have it. When the rows differ in the
     value or in the verdict, every row keeps its own verdict, so that no disagreement is lost.
     """
 
-    __slots__ = ("_inner",)
+    __slots__ = ("_headers", "_inner")
 
-    def __init__(self, inner: Reconciliation) -> None:
+    def __init__(self, inner: Reconciliation, headers: Headers) -> None:
         self._inner: Final = inner
+        self._headers: Final = headers
 
     def cards(self, form: str) -> tuple[Card, ...]:
         return self._inner.cards(form)
@@ -34,7 +34,7 @@ class Headed:
         rows = tuple(each.number() for each in declaration.shipments())
         folded = {
             key: self._one(declaration, key, found.verdicts())
-            for key in _HEADER
+            for key in self._headers.header(declaration.form())
             if len(rows) > 1 and self._same(declaration, key, found.verdicts(), len(rows))
         }
         verdicts = found.verdicts()

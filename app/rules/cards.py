@@ -15,6 +15,12 @@ class Deck(Protocol):
     def cards(self, form: str) -> tuple[Card, ...]: ...
 
 
+class Headers(Protocol):
+    """Names of the fields that a declaration of a form states once for all its rows."""
+
+    def header(self, form: str) -> frozenset[str]: ...
+
+
 @final
 class Cards:
     """Deck read from the YAML files of a folder, one card per field, drafts included.
@@ -49,6 +55,10 @@ class Cards:
             each.shared(packs[each.pack()]) if each.pack() else each.card(specs, self._semantics)
             for each in chosen
         )
+
+    def header(self, form: str) -> frozenset[str]:
+        specs = (spec(path) for path in sorted(self._folder.glob("*.yaml")))
+        return frozenset(each.field for each in specs if each.covers(form) and each.header())
 
     def _unique(self, chosen: list[Spec], form: str) -> None:
         twins = sorted(

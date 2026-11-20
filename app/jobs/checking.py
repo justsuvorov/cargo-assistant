@@ -260,7 +260,8 @@ class Folder:
         self._folder: Final = folder
 
     def reconciliation(self, semantics: Semantics) -> Reconciliation:
-        return Headed(Carded(Cards(self._folder, semantics)))
+        cards = Cards(self._folder, semantics)
+        return Headed(Carded(cards), cards)
 
 
 class Results(Protocol):

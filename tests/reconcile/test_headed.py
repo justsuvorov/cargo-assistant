@@ -56,6 +56,10 @@ class Deck:
         return (Fixed("insurer", by_row=self._by_row), Fixed("cargo", by_row=True))
 
 
+    def header(self, _form: str) -> frozenset[str]:
+        return frozenset({"insurer"})
+
+
 def word() -> str:
     return "".join(random.choices(string.ascii_lowercase, k=6))
 
@@ -70,7 +74,7 @@ def _row(insurer: str, cargo: str) -> dict[str, tuple[str, ...]]:
 
 def test_folds_the_header_field_of_equal_rows_into_one_verdict_of_the_declaration() -> None:
     number, name = word(), word()
-    found = Headed(Carded(Deck())).findings(
+    found = Headed(Carded(Deck()), Deck()).findings(
         Paper(number, "psg", (_row(name, "a"), _row(name, "b"), _row(name, "c"))), Vacant("0000")
     )
     assert_that(
@@ -92,7 +96,7 @@ def test_folds_the_header_field_of_equal_rows_into_one_verdict_of_the_declaratio
 
 def test_keeps_a_row_per_shipment_when_the_header_values_differ() -> None:
     number = word()
-    found = Headed(Carded(Deck())).findings(
+    found = Headed(Carded(Deck()), Deck()).findings(
         Paper(number, "psg", (_row(word(), "a"), _row(word(), "a"))), Vacant("0000")
     )
     assert_that(
@@ -114,7 +118,7 @@ def test_keeps_a_row_per_shipment_when_the_header_values_differ() -> None:
 
 def test_keeps_a_row_per_shipment_when_equal_values_get_different_verdicts() -> None:
     number, name = word(), word()
-    found = Headed(Carded(Deck(by_row=True))).findings(
+    found = Headed(Carded(Deck(by_row=True)), Deck()).findings(
         Paper(number, "psg", (_row(name, "a"), _row(name, "a"))), Vacant("0000")
     )
     assert_that(
@@ -126,7 +130,7 @@ def test_keeps_a_row_per_shipment_when_equal_values_get_different_verdicts() -> 
 
 def test_leaves_a_single_row_declaration_as_it_is() -> None:
     number = word()
-    found = Headed(Carded(Deck())).findings(
+    found = Headed(Carded(Deck()), Deck()).findings(
         Paper(number, "psg", (_row(word(), "a"),)), Vacant("0000")
     )
     assert_that(
@@ -138,7 +142,7 @@ def test_leaves_a_single_row_declaration_as_it_is() -> None:
 
 def test_does_not_fold_a_field_that_is_not_of_the_header() -> None:
     number, name = word(), word()
-    found = Headed(Carded(Deck())).findings(
+    found = Headed(Carded(Deck()), Deck()).findings(
         Paper(number, "psg", (_row(name, "a"), _row(name, "a"))), Vacant("0000")
     )
     assert_that(
