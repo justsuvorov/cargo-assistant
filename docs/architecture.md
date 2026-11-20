@@ -37,7 +37,8 @@ policy       ──► llm, ingest, core, domain
 declarations ──► ingest, domain
 ingest       ──► core, domain
 llm, auth    ──► core
-rules, reports ──► domain
+rules        ──► domain; declarations.sums (только разбор сумм и валют, T-52)
+reports      ──► domain
 core, storage, domain ──► —
 ```
 

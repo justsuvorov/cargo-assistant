@@ -46,7 +46,8 @@ data/real/      реальные документы клиента (в .gitignor
 Зависимости (полная схема — в docs/architecture.md, «Пакеты и зависимости»): `domain` ни от
 чего не зависит. `ingest` → `domain`, `core`; `llm` → `core`. `declarations`, `rules`, `reports`,
 `reconcile` — без сети и БД. `rules` не импортирует `llm`: смысловые проверки идут через
-`app.domain.semantics.Semantics`. Обход карточек по декларации — только в `reconcile`. `jobs` и
+`app.domain.semantics.Semantics`. Из `declarations` правила используют только `app.declarations.sums`
+(разбор сумм и валют, T-52). Обход карточек по декларации — только в `reconcile`. `jobs` и
 `web` собирают конвейеры, бизнес-логики в них нет.
 
 ## Команды
