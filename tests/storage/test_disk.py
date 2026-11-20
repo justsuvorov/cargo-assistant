@@ -86,3 +86,26 @@ def test_exports_files_under_prefix_with_relative_paths(tmp_path: Path) -> None:
         equal_to(data),
         "Export does not keep the relative path of a file",
     )
+
+
+def test_adopts_a_file_by_moving_it_under_the_key(tmp_path: Path) -> None:
+    source = tmp_path / "in" / "x.bin"
+    source.parent.mkdir()
+    source.write_bytes(b"abc")
+    storage = DiskStorage(tmp_path / "root")
+    storage.adopt("o/1/x.bin", source)
+    assert_that(
+        (storage.read("o/1/x.bin"), source.exists()),
+        equal_to((b"abc", False)),
+        "adopt does not move the file under the key",
+    )
+
+
+def test_refuses_to_adopt_under_a_key_leading_out(tmp_path: Path) -> None:
+    source = tmp_path / "x.bin"
+    source.write_bytes(b"abc")
+    assert_that(
+        lambda: DiskStorage(tmp_path / "root").adopt("../x.bin", source),
+        raises(EscapeError),
+        "adopt does not refuse a key leaving the root",
+    )

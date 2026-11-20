@@ -13,6 +13,8 @@ class Settings(Protocol):
 
     def soffice(self) -> Path: ...
 
+    def incoming(self) -> Path: ...
+
     def conditions(self) -> Path: ...
 
     def cache_days(self) -> int: ...
@@ -91,6 +93,9 @@ class EnvSettings:
 
     def soffice(self) -> Path:
         return Path(self._environment.soffice_dir or self.storage() / "soffice")
+
+    def incoming(self) -> Path:
+        return self.storage() / ".incoming"
 
     def conditions(self) -> Path:
         return Path(self._environment.special_conditions_path)

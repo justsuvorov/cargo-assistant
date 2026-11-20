@@ -498,3 +498,19 @@ def test_accepts_a_folder_within_the_limit(tmp_path: Path) -> None:
     ) as client:
         response = client.post("/sessions", files=folder(number()))
     assert_that(response.status_code, equal_to(303), "Folder within the limit is not accepted")
+
+
+def test_leaves_no_temporary_files_after_a_refused_and_an_accepted_upload(tmp_path: Path) -> None:
+    with TestClient(
+        create_app(settings(tmp_path, "FOLDER_MAX_MB=0.001\n")), follow_redirects=False
+    ) as client:
+        client.post("/sessions", files=[("files", ("a/b.xlsx", b"x" * 5000))])
+    with TestClient(
+        create_app(settings(tmp_path, "FOLDER_MAX_MB=5\n")), follow_redirects=False
+    ) as client:
+        client.post("/sessions", files=folder(number()))
+    assert_that(
+        list((tmp_path / "files" / ".incoming").iterdir()),
+        equal_to([]),
+        "Upload does not remove its temporary files",
+    )

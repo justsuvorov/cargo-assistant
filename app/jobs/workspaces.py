@@ -99,11 +99,11 @@ class Filing:
             try:
                 for file in files:
                     key = layout.entry(owner, row.id, file.name())
-                    storage.save(key, file.data())
+                    file.store(storage, key)
                     keys.append(key)
                 for file in special:
                     key = layout.chosen(owner, row.id, file.name())
-                    storage.save(key, file.data())
+                    file.store(storage, key)
                     keys.append(key)
                 surveyed = await asyncio.to_thread(
                     self._survey, layout.folder(owner, row.id), layout.special(owner, row.id)

@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path, PurePosixPath
 from typing import Final, Protocol, final
 
@@ -8,6 +9,8 @@ class Storage(Protocol):
     """Place that keeps files under slash-separated keys."""
 
     def save(self, key: str, data: bytes) -> None: ...
+
+    def adopt(self, key: str, source: Path) -> None: ...
 
     def read(self, key: str) -> bytes: ...
 
@@ -31,6 +34,11 @@ class DiskStorage:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+
+    def adopt(self, key: str, source: Path) -> None:
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(source, path)
 
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
