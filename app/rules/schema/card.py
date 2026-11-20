@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from pydantic import Field as Attribute
 
+from app.declarations.sums import Phrased
 from app.domain.card import Card
 from app.domain.semantics import Semantics
 from app.domain.status import Match, Mismatch, Review, Status
@@ -20,7 +21,7 @@ from app.rules.fork import Condition, Flag, Fork, Mixed
 from app.rules.fuzzy import Fuzzy
 from app.rules.modes import Conveyance, Modes
 from app.rules.pack import Column, Lane, Share
-from app.rules.premium import Premium
+from app.rules.premium import Premium, Within
 from app.rules.probe import (
     Accepted,
     Constant,
@@ -94,6 +95,7 @@ class Params(BaseModel):
     premium_differs: Literal["", "match", "mismatch", "review"] = ""
     premium_foreign: _Status = "review"
     premium_slack: Decimal = Decimal("0.01")
+    premium_words: tuple[str, ...] = ()
 
 
 class Spec(BaseModel):
@@ -299,9 +301,14 @@ class Spec(BaseModel):
         if params.premium_differs:
             return Premium(
                 self.clause,
-                _STATUSES[params.premium_differs],
-                _STATUSES[params.premium_foreign],
-                params.premium_slack,
+                Phrased(params.premium_words),
+                Within(
+                    {
+                        "premium_differs": _STATUSES[params.premium_differs],
+                        "premium_currency": _STATUSES[params.premium_foreign],
+                    },
+                    params.premium_slack,
+                ),
                 Constant(Match(), "filled"),
             )
         return Constant(Match(), "filled")

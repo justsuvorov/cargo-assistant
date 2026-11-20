@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from hamcrest import assert_that, empty, equal_to
 
-from app.declarations.sums import Currency, Quoted, Sum
+from app.declarations.sums import Currency, Phrased, Quoted, Sum
 from app.domain.money import Amount
 
 
@@ -145,4 +145,17 @@ def test_currency_symbols_name_the_currency() -> None:
         _texts("Премия $50 и 70 €"),
         equal_to((Amount(Decimal(50), "USD").text(), Amount(Decimal(70), "EUR").text())),
         "Quoted does not read currency symbols",
+    )
+
+
+def test_phrased_takes_only_the_sums_after_a_word_in_their_own_phrase() -> None:
+    assert_that(
+        tuple(
+            amount.text()
+            for amount in Phrased(("премия", "SP")).amounts(
+                "Франшиза 5 USD; Страховой премии 10 рублей, лимит 7 евро. SP 3 EUR"
+            )
+        ),
+        equal_to(("10,00 RUB", "3,00 EUR")),
+        "Phrased does not take only the sums after a word in their own phrase",
     )

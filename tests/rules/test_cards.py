@@ -887,3 +887,19 @@ def test_other_details_without_a_premium_match_without_a_profile() -> None:
         equal_to("match"),
         "Cards asks for a profile for other details with no premium",
     )
+
+
+def test_franchise_without_a_premium_word_matches_without_a_profile() -> None:
+    assert_that(
+        _premium("Франшиза 5000 рублей", Unbound("policy_profile", "1")),
+        equal_to(("match", "Указано: Франшиза 5000 рублей")),
+        "Cards does not leave a sum without a premium word as the full text",
+    )
+
+
+def test_premium_in_yuan_is_sent_to_a_person_by_the_card() -> None:
+    assert_that(
+        _premium("Страховая премия - 138,6 китайских юаней", _rated("0,05%"))[0],
+        equal_to("review"),
+        "Cards does not check a premium in yuan against the rate",
+    )

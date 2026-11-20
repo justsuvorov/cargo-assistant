@@ -27,6 +27,9 @@ _QUOTED = re.compile(
     r"(?:[ \xa0]?(?P<after>[$€£₽]|[^\W\d_]+(?:[ \xa0]+[^\W\d_]+)?))?"
 )
 
+_PHRASES = r"[;\n]|,\s|\.\s"
+_SHORT = 3
+
 
 class Tender(Protocol):
     """Currency named in a text, as an ISO 4217 code that is empty if the text names none."""
@@ -119,3 +122,45 @@ class Quoted:
             ),
             "",
         )
+
+
+@final
+class Phrased:
+    """Sums of a text that stand after one of the words of a card in their own phrase.
+
+    A phrase ends at a semicolon, a line break, or a comma or point followed by a space. A
+    word names a phrase if its stem, the word without its last letter, starts a word of the
+    phrase, case ignored; a word of up to three letters, such as an abbreviation, must be a
+    whole word.
+    """
+
+    __slots__ = ("_words",)
+
+    def __init__(self, words: tuple[str, ...]) -> None:
+        self._words: Final = words
+
+    def amounts(self, text: str) -> tuple[Money, ...]:
+        return tuple(
+            amount
+            for phrase in re.split(_PHRASES, text)
+            for amount in Quoted(phrase[self._start(phrase) :]).amounts()
+            if self._named(phrase)
+        )
+
+    def _named(self, phrase: str) -> bool:
+        return self._start(phrase) < len(phrase)
+
+    def _start(self, phrase: str) -> int:
+        return min(
+            (
+                found.start()
+                for word in self._words
+                for found in re.finditer(self._pattern(word), phrase, re.IGNORECASE)
+            ),
+            default=len(phrase),
+        )
+
+    def _pattern(self, word: str) -> str:
+        if len(word) <= _SHORT:
+            return rf"(?<!\w){re.escape(word)}(?!\w)"
+        return rf"(?<!\w){re.escape(word[:-1])}"

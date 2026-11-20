@@ -3,13 +3,14 @@ from decimal import Decimal
 from hamcrest import assert_that, equal_to
 
 from app.declarations.schema import Fields
+from app.declarations.sums import Phrased
 from app.domain.clause import Clause
 from app.domain.place import Spot
 from app.domain.policy import Policy, Unbound, Vacant
 from app.domain.status import Match, Review
 from app.domain.verdict import Verdict
 from app.rules.answers import Replies
-from app.rules.premium import Premium
+from app.rules.premium import Premium, Within
 from app.rules.probe import Constant, Doubted
 from app.rules.wording import Comments
 from tests.rules.fakes import Paper, Profile, Text
@@ -21,9 +22,10 @@ def _verdict(other: str, insured: tuple[str, str], policy: Policy) -> Verdict:
         Doubted(
             Premium(
                 "premium_rate",
-                Review(),
-                Review(),
-                Decimal("0.01"),
+                Phrased(("премия", "СП", "premium")),
+                Within(
+                    {"premium_differs": Review(), "premium_currency": Review()}, Decimal("0.01")
+                ),
                 Constant(Match(), "filled"),
             )
         )
@@ -145,4 +147,54 @@ def test_sum_that_is_not_the_premium_does_not_hide_the_matching_one() -> None:
         .key(),
         equal_to("match"),
         "Premium does not match the premium when another sum is in the text",
+    )
+
+
+def test_sum_without_a_premium_word_is_not_a_premium() -> None:
+    verdict = _verdict("Франшиза 5000 рублей", ("1000000", "RUB"), _rated("0,05%"))
+    assert_that(
+        (verdict.status().key(), verdict.reason().code()),
+        equal_to(("match", "other.filled")),
+        "Premium does not leave a sum without a premium word as the full text",
+    )
+
+
+def test_sum_without_a_premium_word_does_not_ask_the_policy() -> None:
+    verdict = _verdict("Франшиза 5000 рублей", ("1000000", "RUB"), Unbound("policy_profile", "1"))
+    assert_that(
+        verdict.status().key(),
+        equal_to("match"),
+        "Premium does not keep from asking the policy about a sum without a premium word",
+    )
+
+
+def test_premium_word_is_matched_by_stem_and_case() -> None:
+    assert_that(
+        tuple(
+            _verdict(text, ("1000000", "RUB"), _rated("0,05%")).reason().code()
+            for text in (
+                "СТРАХОВАЯ ПРЕМИЯ - 600 рублей",
+                "Премии 600 рублей",
+                "СП 600 рублей",
+                "Спецодежда 600 рублей",
+            )
+        ),
+        equal_to(
+            (
+                "other.premium_differs",
+                "other.premium_differs",
+                "other.premium_differs",
+                "other.filled",
+            )
+        ),
+        "Premium does not match a premium word by its stem and ignoring case",
+    )
+
+
+def test_premium_is_the_sum_after_the_word_in_its_own_phrase() -> None:
+    verdict = _verdict("Франшиза 5 USD; премия 500 рублей", ("1000000", "RUB"), _rated("0,05%"))
+    assert_that(
+        verdict.reason().code(),
+        equal_to("other.premium_match"),
+        "Premium does not take the sum after the premium word of its own phrase",
     )
