@@ -96,6 +96,12 @@ class Unpacked(Protocol):
     def files(self) -> tuple[Stored, ...]: ...
 
 
+class Listing(Protocol):
+    """Files of an archive that are safe to unpack, with the names they have in the package."""
+
+    def listed(self) -> tuple[tuple[str, ZipInfo], ...]: ...
+
+
 @final
 class Entries:
     """Files of an opened zip archive with names restored and every path checked against

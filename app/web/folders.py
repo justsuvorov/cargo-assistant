@@ -1,11 +1,11 @@
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
 
 from app.storage.archive import Disked, Extracted, Spooled, Stored
 from app.storage.errors import BrokenError, EscapeError, LimitError
@@ -46,9 +46,7 @@ class Upload(Protocol):
     async def read(self, size: int = -1) -> bytes: ...
 
 
-async def received(
-    files: list[UploadFile] | list[Upload], limit: int, what: str, folder: Path
-) -> list[Spooled]:
+async def received(files: Sequence[Upload], limit: int, what: str, folder: Path) -> list[Spooled]:
     """Files of a form written to the folder piece by piece; writing stops as soon as their
     total passes the limit, and nothing is read whole into memory."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -69,7 +67,7 @@ async def received(
 
 
 async def opened(
-    files: list[UploadFile] | list[Upload], limit: int, folder: Path
+    files: Sequence[Upload], limit: int, folder: Path
 ) -> tuple[str, tuple[Stored, ...]]:
     """Name and files of the folder that a user chose in the browser or packed into one zip;
     the folder, also unpacked from a zip, may not be larger than the limit in bytes. The files
@@ -95,9 +93,7 @@ async def opened(
     return name or "Папка без названия", found
 
 
-async def chosen(
-    files: list[UploadFile] | list[Upload] | None, limit: int, folder: Path
-) -> tuple[Stored, ...]:
+async def chosen(files: Sequence[Upload] | None, limit: int, folder: Path) -> tuple[Stored, ...]:
     """Special conditions file of the client that a user chose apart from the folder, if any:
     a field left empty by the browser gives nothing, a path is cut to the name of the file;
     the file may not be larger than the limit in bytes."""

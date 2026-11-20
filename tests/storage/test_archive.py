@@ -2,11 +2,13 @@ import io
 import struct
 import zipfile
 import zlib
+from contextlib import suppress
+from pathlib import Path
 
 from hamcrest import assert_that, contains_inanyorder, equal_to, raises
 
-from app.storage.archive import Blob, Unzipped, Zipped
-from app.storage.errors import BrokenError, EscapeError
+from app.storage.archive import Blob, Extracted, Unzipped, Zipped
+from app.storage.errors import BrokenError, EscapeError, LimitError
 
 
 def packed(entries: dict[str, bytes]) -> bytes:
@@ -89,4 +91,27 @@ def test_zips_files_that_unzip_back_with_the_same_names_and_data() -> None:
         {file.name(): file.data() for file in Unzipped(zipped).files()},
         equal_to(data),
         "Zipped files do not come back with their names and data",
+    )
+
+
+def test_extracts_an_archive_from_the_disk_with_the_same_names(tmp_path: Path) -> None:
+    source = tmp_path / "a.zip"
+    source.write_bytes(packed({"ДС/Файл.doc": b"x", "Thumbs.db": b"y"}))
+    found = Extracted(source, tmp_path / "out", 100).files()
+    assert_that(
+        [(file.name(), file.data()) for file in found],
+        equal_to([("ДС/Файл.doc", b"x")]),
+        "Extracted does not unpack the archive from the disk",
+    )
+
+
+def test_refuses_to_extract_more_than_the_limit_and_writes_nothing(tmp_path: Path) -> None:
+    source = tmp_path / "a.zip"
+    source.write_bytes(packed({"a.bin": b"0" * 50}))
+    with suppress(LimitError):
+        Extracted(source, tmp_path / "out", 10).files()
+    assert_that(
+        (tmp_path / "out").exists(),
+        equal_to(False),
+        "Extracted does not refuse before writing anything",
     )
