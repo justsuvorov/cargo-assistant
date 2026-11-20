@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from decimal import Decimal
 from pathlib import Path
 from string import Formatter
 from typing import Literal
@@ -19,6 +20,7 @@ from app.rules.fork import Condition, Flag, Fork, Mixed
 from app.rules.fuzzy import Fuzzy
 from app.rules.modes import Conveyance, Modes
 from app.rules.pack import Column, Lane, Share
+from app.rules.premium import Premium
 from app.rules.probe import (
     Accepted,
     Constant,
@@ -89,6 +91,9 @@ class Params(BaseModel):
     then_if_empty: Literal["", "match", "mismatch", "review"] = ""
     absent: Literal["", "filled", "match", "mismatch", "review"] = ""
     pack: str = ""
+    premium_differs: Literal["", "match", "mismatch", "review"] = ""
+    premium_foreign: _Status = "review"
+    premium_slack: Decimal = Decimal("0.01")
 
 
 class Spec(BaseModel):
@@ -279,18 +284,27 @@ class Spec(BaseModel):
             "semantic": lambda: self._grounded(
                 Asking((params.exclusions,) if params.exclusions else (), self.rule)
             ),
-            "filled": lambda: Parts(
-                params.parts,
-                Party(
-                    params.legal_forms,
-                    params.foreign_forms,
-                    {case: _STATUSES[status] for case, status in params.party.items()},
-                )
-                if params.shape == "party"
-                else Constant(Match(), "filled"),
-            ),
+            "filled": lambda: Parts(params.parts, self._filled()),
         }
         return cores[check]()
+
+    def _filled(self) -> Probe:
+        params = self.params
+        if params.shape == "party":
+            return Party(
+                params.legal_forms,
+                params.foreign_forms,
+                {case: _STATUSES[status] for case, status in params.party.items()},
+            )
+        if params.premium_differs:
+            return Premium(
+                self.clause,
+                _STATUSES[params.premium_differs],
+                _STATUSES[params.premium_foreign],
+                params.premium_slack,
+                Constant(Match(), "filled"),
+            )
+        return Constant(Match(), "filled")
 
     def _grounded(self, measure: Measure) -> Probe:
         grounded = Grounded(self.clause, measure)

@@ -100,7 +100,9 @@ def test_sums_are_found_in_a_russian_free_text() -> None:
                 "Премия 138,6 китайских юаней, груз с сопровождением",
             )
         ),
-        equal_to(((Amount(Decimal("6968.37"), "RUB").text(),), (Amount(Decimal("138.6"), "CNY").text(),))),
+        equal_to(
+            ((Amount(Decimal("6968.37"), "RUB").text(),), (Amount(Decimal("138.6"), "CNY").text(),))
+        ),
         "Quoted does not find the sums in a Russian text",
     )
 
@@ -126,7 +128,7 @@ def test_numbers_without_a_currency_are_not_sums() -> None:
     assert_that(
         _texts("Договор 12.05.2026, 3 места, ставка 0,05%, 7 процентов"),
         equal_to(()),
-        "Quoted takes numbers without a currency for sums",
+        "Quoted does not leave numbers without a currency out of the sums",
     )
 
 
