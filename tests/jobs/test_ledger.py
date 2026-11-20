@@ -95,3 +95,30 @@ def test_books_invalid_answer_as_invalid_json_with_time(tmp_path: Path) -> None:
         equal_to(("invalid_json", True)),
         "Call with an invalid answer is not booked as invalid json with its time",
     )
+
+
+async def kinds(path: Path) -> list[str]:
+    database = Database(f"sqlite+aiosqlite:///{path / 'k.db'}")
+    async with database.session() as session:
+        connection = await session.connection()
+        await connection.run_sync(Base.metadata.create_all)
+        await session.commit()
+    ledger = Booked(database, asyncio.get_running_loop(), 1, 10.0)
+    for spent, valid in (((3, 4), True), ((3, 4), False), ((0, 0), False)):
+        call = Logged("semantic.f", Route("vsk", "m"), "h", Measured(spent, 0.1, valid=valid))
+        await asyncio.to_thread(ledger.record, call)
+    async with database.session() as session:
+        rows = (await session.execute(select(LLMCall).order_by(LLMCall.id))).scalars().all()
+        found = [row.outcome for row in rows]
+    await database.close()
+    return found
+
+
+def test_writes_unavailable_for_a_call_without_tokens_and_invalid_json_for_a_rejected_one(
+    tmp_path: Path,
+) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(kinds(tmp_path), 30)),
+        equal_to(["success", "invalid_json", "unavailable"]),
+        "Ledger does not tell a valid, a rejected and an unavailable call apart",
+    )

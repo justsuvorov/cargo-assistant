@@ -151,7 +151,7 @@ def test_reads_every_view_of_the_empty_journal() -> None:
     with scratch() as url:
         sql(url, *(f"SELECT * FROM monitoring.{name}" for name in Views().names()))
         count = len(sql(url, "SELECT * FROM monitoring.v_alerts"))
-    assert_that(count, equal_to(6), "Alerts view does not give one row for each of six alerts")
+    assert_that(count, equal_to(9), "Alerts view does not give one row for each of nine alerts")
 
 
 def test_migrates_down_and_up_again_on_postgres() -> None:
@@ -443,8 +443,11 @@ def test_gives_one_row_per_alert_with_threshold_and_note() -> None:
                 ["alert", "firing", "value", "threshold", "note"],
                 [
                     "consecutive_failures",
+                    "failed_chunks_1h",
                     "failure_share_1h",
+                    "low_completeness_1h",
                     "queue_stalled",
+                    "status_shift",
                     "stuck_sessions",
                     "upload_race_1h",
                     "worker_down",
