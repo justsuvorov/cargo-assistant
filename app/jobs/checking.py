@@ -444,8 +444,8 @@ class Checking:
 @final
 class Judging:
     """Stage that gives the recorded semantic questions to the judge, one batch per card or per
-    semantic pack (pack), in a pool of threads of its own, and then rebuilds the verdicts of the declaration with the
-    answers.
+    semantic pack (pack), in a pool of threads of its own, and then rebuilds the verdicts of the
+    declaration with the answers.
 
     A declaration without semantic questions passes through without touching the judge. The pool
     is separate from the one that reads declarations, so slow model calls delay no other job.
