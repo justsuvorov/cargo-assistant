@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from hamcrest import assert_that, empty, equal_to
 
-from app.declarations.sums import Currency, Sum
+from app.declarations.sums import Currency, Phrased, Quoted, Sum
 from app.domain.money import Amount
 
 
@@ -84,4 +84,78 @@ def test_sum_with_words_instead_of_a_number_is_unreadable() -> None:
         Sum("согласно полису", "рублей").amounts(),
         empty(),
         "Sum written in words is not refused",
+    )
+
+
+def _texts(text: str) -> tuple[str, ...]:
+    return tuple(amount.text() for amount in Quoted(text).amounts())
+
+
+def test_sums_are_found_in_a_russian_free_text() -> None:
+    assert_that(
+        tuple(
+            _texts(text)
+            for text in (
+                "Страховая премия - 6968,37 рублей",
+                "Премия 138,6 китайских юаней, груз с сопровождением",
+            )
+        ),
+        equal_to(
+            ((Amount(Decimal("6968.37"), "RUB").text(),), (Amount(Decimal("138.6"), "CNY").text(),))
+        ),
+        "Quoted does not find the sums in a Russian text",
+    )
+
+
+def test_sums_are_found_in_an_english_free_text() -> None:
+    assert_that(
+        tuple(
+            _texts(text)
+            for text in ("Premium 120.50 USD", "Premium: USD 1 200.50", "Premium 99 euro, net")
+        ),
+        equal_to(
+            (
+                (Amount(Decimal("120.50"), "USD").text(),),
+                (Amount(Decimal("1200.50"), "USD").text(),),
+                (Amount(Decimal("99"), "EUR").text(),),
+            )
+        ),
+        "Quoted does not find the sums in an English text",
+    )
+
+
+def test_numbers_without_a_currency_are_not_sums() -> None:
+    assert_that(
+        _texts("Договор 12.05.2026, 3 места, ставка 0,05%, 7 процентов"),
+        equal_to(()),
+        "Quoted does not leave numbers without a currency out of the sums",
+    )
+
+
+def test_every_sum_of_a_text_is_found_in_its_order() -> None:
+    assert_that(
+        _texts("Премия 10 рублей, франшиза 5 USD"),
+        equal_to((Amount(Decimal(10), "RUB").text(), Amount(Decimal(5), "USD").text())),
+        "Quoted does not find every sum of a text in its order",
+    )
+
+
+def test_currency_symbols_name_the_currency() -> None:
+    assert_that(
+        _texts("Премия $50 и 70 €"),
+        equal_to((Amount(Decimal(50), "USD").text(), Amount(Decimal(70), "EUR").text())),
+        "Quoted does not read currency symbols",
+    )
+
+
+def test_phrased_takes_only_the_sums_after_a_word_in_their_own_phrase() -> None:
+    assert_that(
+        tuple(
+            amount.text()
+            for amount in Phrased(("премия", "SP")).amounts(
+                "Франшиза 5 USD; Страховой премии 10 рублей, лимит 7 евро. SP 3 EUR"
+            )
+        ),
+        equal_to(("10,00 RUB", "3,00 EUR")),
+        "Phrased does not take only the sums after a word in their own phrase",
     )

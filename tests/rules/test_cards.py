@@ -833,3 +833,73 @@ def test_blank_word_in_other_details_is_an_empty_field() -> None:
         equal_to(("match", "other.empty")),
         "Cards does not take a blank word in the other details for an empty field",
     )
+
+
+def _rated(rate: str) -> Policy:
+    return Profile({"premium_rate": Text("ГП п. 7", "Ставка", entries=(rate,))})
+
+
+def _premium(text: str, policy: Policy) -> tuple[str, str]:
+    card = next(
+        card for card in Cards(_folder(), Mute()).cards("vertical") if card.field() == "other"
+    )
+    verdict = card.verdicts(
+        Paper("32", "vertical", ({"other": (text,), "sum": ("2000000", "RUB")},)), policy
+    )[0]
+    return verdict.status().key(), verdict.remark().comment()
+
+
+def test_premium_equal_to_sum_times_rate_matches_by_the_card() -> None:
+    assert_that(
+        _premium("Страховая премия - 1000 рублей", _rated("0,05%"))[0],
+        equal_to("match"),
+        "Cards does not match a premium that the rate gives",
+    )
+
+
+def test_other_premium_is_sent_to_a_person_by_the_card() -> None:
+    assert_that(
+        _premium("Страховая премия - 1500 рублей", _rated("0,05%")),
+        equal_to(("review", "Премия в декларации 1 500,00 RUB, расчётная 1 000,00 RUB")),
+        "Cards does not send a differing premium to a person with both sums",
+    )
+
+
+def test_premium_in_foreign_currency_is_sent_to_a_person_by_the_card() -> None:
+    assert_that(
+        _premium("Premium 120.50 USD", _rated("0,05%"))[0],
+        equal_to("review"),
+        "Cards does not send a premium in a foreign currency to a person",
+    )
+
+
+def test_premium_without_a_profile_is_sent_to_a_person_by_the_card() -> None:
+    assert_that(
+        _premium("Страховая премия - 1000 рублей", Unbound("policy_profile", "1"))[0],
+        equal_to("review"),
+        "Cards does not send a premium without a profile to a person",
+    )
+
+
+def test_other_details_without_a_premium_match_without_a_profile() -> None:
+    assert_that(
+        _premium("Перевозка с сопровождением", Unbound("policy_profile", "1"))[0],
+        equal_to("match"),
+        "Cards asks for a profile for other details with no premium",
+    )
+
+
+def test_franchise_without_a_premium_word_matches_without_a_profile() -> None:
+    assert_that(
+        _premium("Франшиза 5000 рублей", Unbound("policy_profile", "1")),
+        equal_to(("match", "Указано: Франшиза 5000 рублей")),
+        "Cards does not leave a sum without a premium word as the full text",
+    )
+
+
+def test_premium_in_yuan_is_sent_to_a_person_by_the_card() -> None:
+    assert_that(
+        _premium("Страховая премия - 138,6 китайских юаней", _rated("0,05%"))[0],
+        equal_to("review"),
+        "Cards does not check a premium in yuan against the rate",
+    )

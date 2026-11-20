@@ -20,6 +20,16 @@ _CURRENCIES = (
     ("INR", ("рупи", "rupee")),
 )
 
+_NUMBER = r"(?<![\d.,])(?:\d{1,3}(?:[ \xa0]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)"
+_QUOTED = re.compile(
+    r"(?:(?P<before>[$€£₽]|(?<![A-Za-z])[A-Za-z]{3}(?![A-Za-z]))[ \xa0]?)?"
+    rf"(?P<number>{_NUMBER})"
+    r"(?:[ \xa0]?(?P<after>[$€£₽]|[^\W\d_]+(?:[ \xa0]+[^\W\d_]+)?))?"
+)
+
+_PHRASES = r"[;\n]|,\s|\.\s"
+_SHORT = 3
+
 
 class Tender(Protocol):
     """Currency named in a text, as an ISO 4217 code that is empty if the text names none."""
@@ -81,3 +91,76 @@ class Sum:
         if re.fullmatch(r"\d+", whole) and re.fullmatch(r"\d*", fraction):
             return (Decimal(f"{whole}.{fraction}" if fraction else whole),)
         return ()
+
+
+@final
+class Quoted:
+    """Sums stated in a free text: a number next to a currency word, a code or a symbol.
+
+    The currency follows the number by up to two words, such as «138,6 китайских юаней», or
+    stands right before it, such as «USD 120.50» or «$50»; a number with no currency is not a sum.
+    """
+
+    __slots__ = ("_text",)
+
+    def __init__(self, text: str) -> None:
+        self._text: Final = text
+
+    def amounts(self) -> tuple[Money, ...]:
+        return tuple(
+            amount
+            for found in _QUOTED.finditer(self._text)
+            for amount in Sum(found["number"], self._currency(found)).amounts()
+        )
+
+    def _currency(self, found: re.Match[str]) -> str:
+        return next(
+            (
+                word
+                for word in (found["before"] or "", found["after"] or "")
+                if Currency(word).code()
+            ),
+            "",
+        )
+
+
+@final
+class Phrased:
+    """Sums of a text that stand after one of the words of a card in their own phrase.
+
+    A phrase ends at a semicolon, a line break, or a comma or point followed by a space. A
+    word names a phrase if its stem, the word without its last letter, starts a word of the
+    phrase, case ignored; a word of up to three letters, such as an abbreviation, must be a
+    whole word.
+    """
+
+    __slots__ = ("_words",)
+
+    def __init__(self, words: tuple[str, ...]) -> None:
+        self._words: Final = words
+
+    def amounts(self, text: str) -> tuple[Money, ...]:
+        return tuple(
+            amount
+            for phrase in re.split(_PHRASES, text)
+            for amount in Quoted(phrase[self._start(phrase) :]).amounts()
+            if self._named(phrase)
+        )
+
+    def _named(self, phrase: str) -> bool:
+        return self._start(phrase) < len(phrase)
+
+    def _start(self, phrase: str) -> int:
+        return min(
+            (
+                found.start()
+                for word in self._words
+                for found in re.finditer(self._pattern(word), phrase, re.IGNORECASE)
+            ),
+            default=len(phrase),
+        )
+
+    def _pattern(self, word: str) -> str:
+        if len(word) <= _SHORT:
+            return rf"(?<!\w){re.escape(word)}(?!\w)"
+        return rf"(?<!\w){re.escape(word[:-1])}"

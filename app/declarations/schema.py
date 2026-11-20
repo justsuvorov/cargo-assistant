@@ -4,6 +4,7 @@ from typing import Protocol, final
 from app.declarations.fields import (
     Citing,
     Dating,
+    Noted,
     Pricing,
     Read,
     Spanning,
@@ -36,7 +37,7 @@ _FACTS: dict[str, Callable[[tuple[str, ...]], Fact]] = {
     "document_date": Dating,
     "carrier": Whole,
     "sealing": Whole,
-    "other": Whole,
+    "other": Noted,
 }
 
 
