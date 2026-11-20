@@ -323,3 +323,39 @@ def test_shows_a_clear_error_for_a_profile_of_an_unknown_version(tmp_path: Path)
         equal_to((200, True)),
         "Page of the policy does not explain a profile of an unknown version",
     )
+
+
+async def add_clauses(config: EnvSettings) -> None:
+    database = Database(config.database())
+    async with database.session() as session:
+        row = await session.get(PolicyProfile, 1)
+        assert row is not None
+        clauses = {
+            key: [{"source": "ГП п. 1", "effective": "2026-01-15"}]
+            for key in ("beneficiary_named", "beneficiary_open", "premium_rate", "term_extension")
+        }
+        row.body = {**row.body, "clauses": {**row.body["clauses"], **clauses}}
+        await session.commit()
+    await database.close()
+
+
+def test_labels_the_new_clauses_of_the_profile_and_keeps_the_old_one(tmp_path: Path) -> None:
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        start(client)
+        built(config)
+        asyncio.run(asyncio.wait_for(add_clauses(config), 30))
+        html = client.get("/policies/1").text
+    assert_that(
+        tuple(
+            label in html
+            for label in (
+                "Выгодоприобретатель по ГП",
+                "Выгодоприобретатель назначается в декларации",
+                "Ставка страховой премии",
+                "Продление действия на начатые партии",
+            )
+        ),
+        equal_to((True, True, True, True)),
+        "Page of the policy does not label the clauses of the profile",
+    )
