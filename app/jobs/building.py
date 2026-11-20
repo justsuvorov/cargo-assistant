@@ -191,40 +191,49 @@ class Reading:
 class Extracting:
     """Stage where the model finds the clauses of the package and code checks them."""
 
-    __slots__ = ("_models", "_package", "_profile")
+    __slots__ = ("_models", "_package", "_profile", "_prompt")
 
-    def __init__(self, models: Models, package: Cell[Package], profile: Cell[Profile]) -> None:
+    def __init__(
+        self,
+        models: Models,
+        package: Cell[Package],
+        profile: Cell[Profile],
+        prompt: Cell[str],
+    ) -> None:
         self._models: Final = models
         self._package: Final = package
         self._profile: Final = profile
+        self._prompt: Final = prompt
 
     def name(self) -> str:
         return "extract"
 
     async def run(self, job: Snapshot) -> None:
         model = self._models.model(job.id)
-        package = self._package.get()
-        self._profile.put(await asyncio.to_thread(Extraction(package, model).profile))
+        extraction = Extraction(self._package.get(), model)
+        self._profile.put(await asyncio.to_thread(extraction.profile))
+        self._prompt.put(extraction.version())
 
 
 @final
 class Saving:
     """Stage that stores the draft as a new profile version and tells the documents apart."""
 
-    __slots__ = ("_folio", "_journal", "_package", "_packages", "_profile")
+    __slots__ = ("_folio", "_journal", "_package", "_packages", "_profile", "_prompt")
 
     def __init__(
         self,
         folio: Folio,
         packages: Packages,
         package: Cell[Package],
-        profile: Cell[Profile],
+        profile: tuple[Cell[Profile], Cell[str]],
         journal: Journal,
     ) -> None:
         self._folio: Final = folio
         self._packages: Final = packages
         self._package: Final = package
-        self._profile: Final = profile
+        self._profile: Final = profile[0]
+        self._prompt: Final = profile[1]
         self._journal: Final = journal
 
     def name(self) -> str:
@@ -232,6 +241,6 @@ class Saving:
 
     async def run(self, job: Snapshot) -> None:
         policy_id = int(str(job.payload["policy_id"]))
-        version = await self._folio.draft(policy_id, self._profile.get())
+        version = await self._folio.draft(policy_id, self._profile.get(), self._prompt.get())
         await self._packages.classify(policy_id, self._package.get())
         self._journal.info(f"Черновик профиля сохранён версией {version}", job.id, 0)

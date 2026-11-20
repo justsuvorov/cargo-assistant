@@ -903,3 +903,30 @@ def test_premium_in_yuan_is_sent_to_a_person_by_the_card() -> None:
         equal_to("review"),
         "Cards does not check a premium in yuan against the rate",
     )
+
+
+def test_cards_marked_as_header_are_named_for_the_form(tmp_path: Path) -> None:
+    folder = _card(tmp_path, "head", {"scope": "header"})
+    _card(folder, "body", {})
+    assert_that(
+        Cards(folder, Mute()).header("vertical"),
+        equal_to(frozenset({"head"})),
+        "Cards does not name the cards with scope header as the header of the form",
+    )
+
+
+def test_unknown_scope_of_a_card_fails_loudly(tmp_path: Path) -> None:
+    folder = _card(tmp_path, "head", {"scope": "page"})
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError),
+        "Cards does not fail on an unknown scope",
+    )
+
+
+def test_insurer_policy_and_beneficiary_cards_are_the_header_of_the_table_form() -> None:
+    assert_that(
+        Cards(_folder(), Mute()).header("psg"),
+        equal_to(frozenset({"insurer", "policy", "beneficiary"})),
+        "Cards does not take the header fields of the table form from the cards",
+    )

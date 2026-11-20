@@ -114,6 +114,7 @@ class Spec(BaseModel):
     if_empty: Literal["match", "mismatch", "review", "skip"]
     comments: dict[str, str]
     status: Literal["draft", "approved"]
+    scope: Literal["row", "header"] = "row"
     evidence: tuple[str, ...] = ()
     clarify: tuple[str, ...] = ()
 
@@ -204,6 +205,9 @@ class Spec(BaseModel):
 
     def covers(self, form: str) -> bool:
         return form in self.forms
+
+    def header(self) -> bool:
+        return self.scope == "header"
 
     def order(self, form: str) -> int:
         return self.forms[form].order

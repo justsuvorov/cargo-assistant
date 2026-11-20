@@ -3,7 +3,7 @@
 {% set colors = {"match": "#d6f0d6", "mismatch": "#f0d6d6", "review": "#fff3cd"} %}
 <h1>Результат проверки {{ declaration.number or declaration.file_name }}</h1>
 <p>
-  Версии: код {{ declaration.code_version or "—" }}, карточки {{ declaration.cards_version or "—" }}, профиль полиса {{ declaration.profile_version or "—" }}, промпты {{ declaration.prompts_version or "—" }}, модель {{ declaration.model or "—" }}.
+  Версии: код {{ declaration.code_version or "—" }}, карточки {{ declaration.cards_version or "—" }}, профиль полиса {{ declaration.profile_version or "—" }} (промпт извлечения {{ declaration.profile_prompt_version or "—" }}), промпты {{ declaration.prompts_version or "—" }}, модель {{ declaration.model or "—" }}.
 </p>
 {% if declaration.profile_status == "draft" %}
 <div class="alert problems" role="alert"><strong>Профиль полиса не подтверждён:</strong> проверка выполнена по черновику версии {{ declaration.profile_version }}.</div>

@@ -18,7 +18,8 @@ class Doubt:
     """Semantic judge of eval runs without a model: every question needs a person.
 
     Each batch of questions counts as one model call, the way the real judge would ask the
-    model once per card and declaration; no network and no model is touched.
+    model once per card or per semantic pack (pack) and declaration; no network and no model is
+    touched.
     """
 
     __slots__ = ("_batches",)

@@ -189,7 +189,7 @@ class Stand:
                 built_job.status = "done" if self.profile != "missing" else "failed"
             await session.commit()
         if self.profile != "missing":
-            await self.folio.draft(1, profile(self.policy))
+            await self.folio.draft(1, profile(self.policy), "profile-7")
         if self.profile == "approved":
             await self.folio.approve(1, 1, "expert")
 
@@ -235,6 +235,7 @@ async def whole_run(folder: Path, make: str) -> tuple[object, ...]:
                 declaration.cards_version,
                 declaration.profile_version,
                 declaration.prompts_version,
+                declaration.profile_prompt_version,
             ),
             declaration.result_key.endswith("результат проверки.xlsx"),
         )
@@ -252,7 +253,7 @@ _EXPECTED = (
     True,
     ["Результат проверки"],
     [1, 2],
-    (("v1", "c1", 1, "prompts-7"), True),
+    (("v1", "c1", 1, "prompts-7", "profile-7"), True),
 )
 
 

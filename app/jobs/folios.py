@@ -27,6 +27,7 @@ class Version:
     profile: Profile
     approved_by: str
     approved_at: datetime | None
+    prompt: str = ""
 
 
 @final
@@ -40,6 +41,7 @@ class Taken:
     status: str
     problems: tuple[str, ...]
     insurer: str = ""
+    prompt: str = ""
 
 
 @final
@@ -67,7 +69,7 @@ class Gaps:
 class Folio(Protocol):
     """Versions of the profile of every policy: drafts, expert edits and the approved one."""
 
-    async def draft(self, policy_id: int, profile: Profile) -> int: ...
+    async def draft(self, policy_id: int, profile: Profile, prompt: str = "") -> int: ...
 
     async def latest(self, policy_id: int) -> Version: ...
 
@@ -88,15 +90,15 @@ class Folios:
         self._sessions: Final = sessions
         self._clock: Final = clock
 
-    async def draft(self, policy_id: int, profile: Profile) -> int:
+    async def draft(self, policy_id: int, profile: Profile, prompt: str = "") -> int:
         for _ in range(_ATTEMPTS):
             try:
-                return await self._saved(policy_id, profile)
+                return await self._saved(policy_id, profile, prompt)
             except IntegrityError:
                 continue
         raise NotReadyError(f"Не удалось сохранить версию профиля полиса {policy_id}, повторите")
 
-    async def _saved(self, policy_id: int, profile: Profile) -> int:
+    async def _saved(self, policy_id: int, profile: Profile, prompt: str) -> int:
         async with self._sessions.session() as session:
             policy = await session.get(Policy, policy_id)
             if policy is None:
@@ -113,6 +115,7 @@ class Folios:
                     policy_id=policy_id,
                     version=number,
                     body=profile.model_dump(mode="json"),
+                    prompt_version=prompt[:64],
                     status="draft",
                 )
             )
@@ -179,6 +182,7 @@ class Folios:
             "approved" if row.status == "approved" else "draft",
             profile.problems,
             profile.insurer,
+            row.prompt_version,
         )
 
     def _version(self, row: PolicyProfile) -> Version:
@@ -188,4 +192,5 @@ class Folios:
             Upgraded(row.body).profile(),
             row.approved_by,
             row.approved_at,
+            row.prompt_version,
         )
