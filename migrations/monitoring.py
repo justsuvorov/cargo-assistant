@@ -6,6 +6,12 @@ _STALL = 900
 _STREAK = 3
 _SHARE_MIN = 5
 _HOUR = "interval '1 hour'"
+_MONTH = "interval '30 days'"
+_COMPLETE_PERCENT = 95
+_SHIFT_PERCENT = 20
+_SHIFT_PLACES = 500
+FAILED_CODES = ("llm.invalid_json", "llm.truncated", "llm.unavailable")
+_FAILED = ", ".join(f"'{code}'" for code in FAILED_CODES)
 
 
 class Catalog(Protocol):
@@ -37,7 +43,7 @@ FROM uploads u FULL JOIN filed f ON f.period = u.period
 """
 
 
-_VIEWS: Final = (
+_EARLIER: Final = (
     (
         "v_runs",
         """
@@ -188,9 +194,10 @@ FROM monitoring.v_runs WHERE outcome <> 'running' GROUP BY 1, 2, 3, 4, 5, 6, 7
     ),
     ("v_usage_daily", _usage("day", "day")),
     ("v_usage_weekly", _usage("week", "week")),
-    (
-        "v_alerts",
-        f"""
+)
+
+
+_ALERTS_EARLIER: Final = f"""
 SELECT 'worker_down'::text AS alert, (s.value > {_SILENCE})::int AS firing, s.value,
        {_SILENCE}::double precision AS threshold,
        'Секунд с последнего сигнала живого воркера, 86400 если живых воркеров нет'::text AS note
@@ -235,9 +242,115 @@ FROM (
     SELECT count(*)::double precision AS value
     FROM monitoring.v_upload_races WHERE created_at >= {_NOW} - {_HOUR}
 ) s
+"""
+
+_QUALITY: Final = (
+    (
+        "v_declaration_places",
+        """
+SELECT d.id AS declaration_id, d.job_id, coalesce(r.finished_at, d.created_at) AS finished_at,
+       d.places_expected AS expected, d.places_answered AS answered
+FROM declarations d
+LEFT JOIN LATERAL (
+    SELECT max(c.created_at) AS finished_at FROM check_results c WHERE c.declaration_id = d.id
+) r ON true
+WHERE d.places_expected > 0
+""",
+    ),
+    (
+        "v_completeness_daily",
+        """
+SELECT finished_at::date AS day, count(*) AS declarations, sum(expected)::bigint AS expected,
+       sum(answered)::bigint AS answered,
+       sum(answered)::double precision / sum(expected) AS completeness
+FROM monitoring.v_declaration_places GROUP BY 1
+""",
+    ),
+    (
+        "v_llm_calls_daily",
+        """
+SELECT created_at::date AS day, purpose, count(*) AS calls,
+       count(*) FILTER (WHERE outcome = 'success') AS success,
+       count(*) FILTER (WHERE outcome = 'invalid_json') AS rejected,
+       count(*) FILTER (WHERE outcome = 'unavailable') AS unavailable,
+       sum(tokens_in)::bigint AS tokens_in, sum(tokens_out)::bigint AS tokens_out,
+       avg(latency) AS avg_seconds
+FROM llm_calls WHERE created_at IS NOT NULL GROUP BY 1, 2
+""",
+    ),
+    (
+        "v_llm_failures_daily",
+        f"""
+SELECT created_at::date AS day, reason,
+       count(DISTINCT (declaration_id, field)) AS chunks, count(*) AS places
+FROM check_results WHERE reason IN ({_FAILED}) AND created_at IS NOT NULL GROUP BY 1, 2
+""",
+    ),
+    (
+        "v_status_shift",
+        f"""
+WITH grid AS (
+    SELECT f.field, s.status
+    FROM (SELECT DISTINCT field FROM check_results WHERE created_at >= {_NOW} - {_MONTH}) f
+    CROSS JOIN (VALUES ('match'), ('mismatch'), ('review')) s(status)
+), seen AS (
+    SELECT field, status, count(*) AS month_places,
+           count(*) FILTER (WHERE created_at >= {_NOW} - {_HOUR}) AS hour_places
+    FROM check_results WHERE created_at >= {_NOW} - {_MONTH} GROUP BY 1, 2
+), counted AS (
+    SELECT g.field, g.status, coalesce(s.hour_places, 0) AS hour_places,
+           coalesce(s.month_places, 0) AS month_places
+    FROM grid g LEFT JOIN seen s ON s.field = g.field AND s.status = g.status
+), totals AS (
+    SELECT c.*, sum(hour_places) OVER (PARTITION BY field) AS hour_total,
+           sum(month_places) OVER (PARTITION BY field) AS month_total
+    FROM counted c
+)
+SELECT field, status, hour_places, hour_total::bigint AS hour_total, month_places,
+       month_total::bigint AS month_total,
+       CASE WHEN hour_total = 0 THEN 0 ELSE hour_places::double precision / hour_total END
+           AS hour_share,
+       month_places::double precision / month_total AS month_share,
+       CASE WHEN hour_total = 0 THEN 0
+            ELSE hour_places::double precision / hour_total - month_places::double precision
+                 / month_total END AS shift
+FROM totals
 """,
     ),
 )
+
+_ALERTS_QUALITY: Final = f"""
+SELECT 'low_completeness_1h'::text, (s.expected > 0 AND s.answered * 100 < s.expected
+           * {_COMPLETE_PERCENT})::int,
+       CASE WHEN s.expected = 0 THEN 1 ELSE s.answered::double precision / s.expected END,
+       {_COMPLETE_PERCENT / 100}::double precision,
+       'Доля мест с ответом по декларациям за час, мест ожидалось ' || s.expected
+       || ', с ответом ' || s.answered
+FROM (
+    SELECT coalesce(sum(expected), 0) AS expected, coalesce(sum(answered), 0) AS answered
+    FROM monitoring.v_declaration_places WHERE finished_at >= {_NOW} - {_HOUR}
+) s
+UNION ALL
+SELECT 'failed_chunks_1h', (s.value > 0)::int, s.value, 0::double precision,
+       'Упавших пакетов вопросов к модели за час (неверный JSON, обрезанный ответ, нет ответа)'
+FROM (
+    SELECT count(DISTINCT (declaration_id, field, reason))::double precision AS value
+    FROM check_results
+    WHERE reason IN ({_FAILED}) AND created_at >= {_NOW} - {_HOUR}
+) s
+UNION ALL
+SELECT 'status_shift', (s.value * 100 > {_SHIFT_PERCENT})::int, s.value,
+       {_SHIFT_PERCENT / 100}::double precision,
+       'Наибольший сдвиг доли статуса за час против 30 дней, учтены поля, где за 30 дней не '
+       || 'меньше {_SHIFT_PLACES} мест'
+FROM (
+    SELECT coalesce(max(abs(shift)), 0)::double precision AS value
+    FROM monitoring.v_status_shift WHERE month_total >= {_SHIFT_PLACES} AND hour_total > 0
+) s
+"""
+
+
+_ALERTS_ALL: Final = _ALERTS_EARLIER + "UNION ALL" + _ALERTS_QUALITY
 
 
 @final
@@ -248,12 +361,34 @@ class Views:
     __slots__ = ()
 
     def names(self) -> tuple[str, ...]:
-        return tuple(name for name, _ in _VIEWS)
+        return tuple(name for name, _ in (*_EARLIER, *_QUALITY)) + ("v_alerts",)
+
+    def initial(self) -> tuple[str, ...]:
+        return (
+            "CREATE SCHEMA IF NOT EXISTS monitoring",
+            *(f"CREATE VIEW monitoring.{name} AS {body}" for name, body in _EARLIER),
+            f"CREATE VIEW monitoring.v_alerts AS {_ALERTS_EARLIER}",
+        )
+
+    def adding(self) -> tuple[str, ...]:
+        return (
+            "DROP VIEW monitoring.v_alerts",
+            *(f"CREATE VIEW monitoring.{name} AS {body}" for name, body in _QUALITY),
+            f"CREATE VIEW monitoring.v_alerts AS {_ALERTS_ALL}",
+        )
+
+    def removing(self) -> tuple[str, ...]:
+        return (
+            "DROP VIEW monitoring.v_alerts",
+            *(f"DROP VIEW monitoring.{name}" for name, _ in reversed(_QUALITY)),
+            f"CREATE VIEW monitoring.v_alerts AS {_ALERTS_EARLIER}",
+        )
 
     def creating(self) -> tuple[str, ...]:
         return (
             "CREATE SCHEMA IF NOT EXISTS monitoring",
-            *(f"CREATE VIEW monitoring.{name} AS {body}" for name, body in _VIEWS),
+            *(f"CREATE VIEW monitoring.{name} AS {body}" for name, body in (*_EARLIER, *_QUALITY)),
+            f"CREATE VIEW monitoring.v_alerts AS {_ALERTS_ALL}",
         )
 
     def dropping(self) -> tuple[str, ...]:

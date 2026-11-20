@@ -10,7 +10,9 @@ from app.llm.ledger import Call
 class Booked:
     """Ledger that writes every call of one job into the llm_calls table. The model client is
     synchronous and runs in a worker thread, so each write is handed to the event loop that owns
-    the database and awaited with a timeout; a failed write raises into the calling stage."""
+    the database and awaited with a timeout; a failed write raises into the calling stage. A call
+    that is not valid is written as unavailable when it spent no tokens and as invalid_json
+    otherwise, because a truncated answer cannot be told from a malformed one here."""
 
     __slots__ = ("_job", "_loop", "_sessions", "_timeout")
 
@@ -29,6 +31,11 @@ class Booked:
     def record(self, call: Call) -> None:
         asyncio.run_coroutine_threadsafe(self._write(call), self._loop).result(self._timeout)
 
+    def _kind(self, call: Call) -> str:
+        if call.outcome().valid():
+            return "success"
+        return "unavailable" if call.outcome().spent() == (0, 0) else "invalid_json"
+
     async def _write(self, call: Call) -> None:
         spent = call.outcome().spent()
         async with self._sessions.session() as session:
@@ -43,7 +50,7 @@ class Booked:
                     tokens_out=spent[1],
                     latency=call.outcome().latency(),
                     valid=call.outcome().valid(),
-                    outcome="success" if call.outcome().valid() else "invalid_json",
+                    outcome=self._kind(call),
                 )
             )
             await session.commit()

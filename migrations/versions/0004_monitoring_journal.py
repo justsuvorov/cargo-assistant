@@ -80,7 +80,7 @@ def upgrade() -> None:
     with op.batch_alter_table("check_results") as table:
         table.add_column(sa.Column("created_at", sa.DateTime(), nullable=True))
     if op.get_context().dialect.name == "postgresql":
-        for statement in Views().creating():
+        for statement in Views().initial():
             op.execute(sa.text(statement))
 
 
