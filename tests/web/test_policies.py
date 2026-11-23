@@ -121,7 +121,7 @@ async def work(config: EnvSettings, model: Model) -> None:
     queue = Queue(database, Utc())
     storage = DiskStorage(config.storage())
     bench = Workbench(storage, config.soffice())
-    folio = Folios(database, Utc())
+    folio = Folios(database)
     pool = ThreadPoolExecutor(2)
     kit = Kit(config.cards(), storage, Stamp("t", "c", "p", "m"), Postponing(), pool)
     pipelines = Routed(
@@ -178,47 +178,36 @@ def test_shows_undefined_issue_date_and_problems_block(tmp_path: Path) -> None:
     )
 
 
-def test_refuses_to_approve_profile_with_gaps(tmp_path: Path) -> None:
+def test_has_no_forms_to_edit_or_approve_the_profile(tmp_path: Path) -> None:
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:
         start(client)
         built(config)
-        response = client.post("/policies/1/approve", params={"version": 1})
-    assert_that(
-        (response.status_code, "Подтвердить нельзя" in response.text),
-        equal_to((409, True)),
-        "Profile with undefined requisites is not refused for approval",
-    )
-
-
-def test_approves_profile_after_the_owner_fills_requisites(tmp_path: Path) -> None:
-    config = settings(tmp_path)
-    with TestClient(create_app(config), follow_redirects=False) as client:
-        start(client)
-        built(config)
-        client.post(
-            "/policies/1/profile",
-            data={"number": "N-1", "issued": "2025-10-20", "insurer": "Икс"},
-        )
-        approved = client.post("/policies/1/approve", params={"version": 2})
         html = client.get("/policies/1").text
+        codes = (
+            client.post("/policies/1/profile", data={"number": "N-1"}).status_code,
+            client.post("/policies/1/approve", params={"version": 1}).status_code,
+        )
     assert_that(
-        (approved.status_code, "подтверждён" in html, "Локальный пользователь" in html),
-        equal_to((303, True, True)),
-        "Approved profile does not keep its version and who approved it",
+        (codes, "<textarea" in html, "Подтвердить" in html, "не подтверждён" in html),
+        equal_to(((404, 404), False, False, False)),
+        "Page of the policy still offers to edit or approve the profile",
     )
 
 
-def test_refuses_edit_that_breaks_the_profile_schema(tmp_path: Path) -> None:
+def test_shows_the_session_profile_without_marks_of_approval(tmp_path: Path) -> None:
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:
         start(client)
         built(config)
-        response = client.post("/policies/1/profile", data={"issued": "not a date"})
+        page = client.get("/sessions/1").text
+        policy = client.get("/policies/1").text
     assert_that(
-        (response.status_code, "Правки не приняты" in response.text),
-        equal_to((422, True)),
-        "Edit that breaks the schema is not refused",
+        tuple(
+            word in text.lower() for text in (page, policy) for word in ("подтвержд", "черновик")
+        ),
+        equal_to((False, False, False, False)),
+        "Pages still talk about approval or a draft of the profile",
     )
 
 
@@ -283,13 +272,11 @@ def test_hides_policy_of_another_user_from_everybody(tmp_path: Path) -> None:
             client.get("/policies/1").status_code,
             client.get("/policies/1/body").status_code,
             client.post("/policies/1/rebuild").status_code,
-            client.post("/policies/1/profile", data={"number": "N-1"}).status_code,
-            client.post("/policies/1/approve", params={"version": 1}).status_code,
             'href="/policies/1"' in client.get("/policies").text,
         )
     assert_that(
         codes,
-        equal_to((404, 404, 404, 404, 404, False)),
+        equal_to((404, 404, 404, False)),
         "Policy of another user is not hidden",
     )
 

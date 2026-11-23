@@ -80,8 +80,8 @@ async def prepare(path: Path, clock: Moving) -> tuple[Database, Journaled, Queue
         session.add(
             Declaration(id=5, policy_id=3, owner="u", file_name="n", created_at=clock.moment)
         )
-        for version, status in ((1, "replaced"), (2, "approved"), (3, "draft")):
-            session.add(PolicyProfile(policy_id=3, version=version, status=status))
+        for version in (1, 2, 3):
+            session.add(PolicyProfile(policy_id=3, version=version))
         await session.commit()
     queue = Queue(database, clock)
     async with database.session() as session:
@@ -162,7 +162,7 @@ async def attempt_after(
             run.attempt,
             f"{run.code_version} {run.cards_version} {run.prompts_version} {run.model}",
             run.finished_at == clock.moment and run.timings == {"ingest": 0.5},
-            run.queued_at == datetime(2026, 1, 1, 12, 0) and run.profile_version == 2,
+            run.queued_at == datetime(2026, 1, 1, 12, 0) and run.profile_version == 3,
         )
     await database.close()
     return found

@@ -479,3 +479,28 @@ def test_adds_the_prompt_version_of_a_profile_and_takes_it_away_on_downgrade(
         equal_to(("", False)),
         "Migration 0012 does not keep old profiles with an empty prompt or go down",
     )
+
+
+def test_drops_approval_of_profiles_and_brings_it_back_on_downgrade(tmp_path: Path) -> None:
+    url = f"sqlite+aiosqlite:///{tmp_path / 'a.db'}"
+    command.upgrade(scripted(url), "0012")
+    with sqlite3.connect(tmp_path / "a.db") as connection:
+        connection.execute(
+            "INSERT INTO policies (id, owner, package_sha, number, insured)"
+            " VALUES (1, 'u', 's', '', '')"
+        )
+        connection.execute(
+            "INSERT INTO policy_profiles (id, policy_id, version, body, status, approved_by)"
+            " VALUES (1, 1, 1, '{}', 'approved', 'x')"
+        )
+    command.upgrade(scripted(url), "0013")
+    with sqlite3.connect(tmp_path / "a.db") as connection:
+        gone = {row[1] for row in connection.execute("PRAGMA table_info(policy_profiles)")}
+    command.downgrade(scripted(url), "0012")
+    with sqlite3.connect(tmp_path / "a.db") as connection:
+        back = connection.execute("SELECT status, approved_by FROM policy_profiles").fetchone()
+    assert_that(
+        ({"status", "approved_by", "approved_at"} & gone, back),
+        equal_to((set(), ("draft", ""))),
+        "Migration 0013 does not drop the approval of profiles or restore defaults on downgrade",
+    )

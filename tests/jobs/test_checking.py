@@ -140,13 +140,13 @@ class Stand:
     """Everything one test needs: database, storage, queue and a pipeline with a given judge."""
 
     def __init__(
-        self, folder: Path, judge: Counting, make: str, policy: str, *, profile: str = "approved"
+        self, folder: Path, judge: Counting, make: str, policy: str, *, profile: str = "built"
     ) -> None:
         self.profile = profile
         self.database = Database(f"sqlite+aiosqlite:///{folder / 's.db'}")
         self.storage = DiskStorage(folder / "files")
         self.queue = Queue(self.database, Utc())
-        self.folio = Folios(self.database, Utc())
+        self.folio = Folios(self.database)
         self.pool = ThreadPoolExecutor(2)
         self.judge = judge
         self.folder = folder
@@ -189,9 +189,7 @@ class Stand:
                 built_job.status = "done" if self.profile != "missing" else "failed"
             await session.commit()
         if self.profile != "missing":
-            await self.folio.draft(1, profile(self.policy), "profile-7")
-        if self.profile == "approved":
-            await self.folio.approve(1, 1, "expert")
+            await self.folio.save(1, profile(self.policy), "profile-7")
 
     async def drain(self) -> int:
         kit = Kit(
@@ -527,30 +525,13 @@ async def footnote_of(folder: Path, profile: str) -> tuple[str, int, list[str], 
         await stand.close()
 
 
-def test_records_a_draft_profile_and_writes_one_sheet(
+def test_records_a_built_profile_and_writes_one_sheet(
     tmp_path: Path,
 ) -> None:
     assert_that(
-        asyncio.run(asyncio.wait_for(footnote_of(tmp_path, "draft"), 120)),
-        equal_to(
-            (
-                "draft",
-                1,
-                ["Результат проверки"],
-                "bound",
-            )
-        ),
-        "Result of a check by a draft does not record it or writes more than one sheet",
-    )
-
-
-def test_records_an_approved_profile_and_writes_one_sheet(
-    tmp_path: Path,
-) -> None:
-    assert_that(
-        asyncio.run(asyncio.wait_for(footnote_of(tmp_path, "approved"), 120)),
-        equal_to(("approved", 1, ["Результат проверки"], "bound")),
-        "Result of a check by an approved profile does not record it or writes more than one sheet",
+        asyncio.run(asyncio.wait_for(footnote_of(tmp_path, "built"), 120)),
+        equal_to(("built", 1, ["Результат проверки"], "bound")),
+        "Result of a check by a built profile does not record it or writes more than one sheet",
     )
 
 

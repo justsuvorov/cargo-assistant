@@ -59,6 +59,8 @@ class Settings(Protocol):
 
     def role(self, name: str) -> str: ...
 
+    def profile_wait(self) -> float: ...
+
     def authorize(self) -> str: ...
 
     def tokens(self) -> str: ...
@@ -168,9 +170,12 @@ class EnvSettings:
     def role(self, name: str) -> str:
         return {
             "user": self._environment.keycloak_role_user,
-            "expert": self._environment.keycloak_role_expert,
             "admin": self._environment.keycloak_role_admin,
+            "integration": self._environment.keycloak_role_integration,
         }[name]
+
+    def profile_wait(self) -> float:
+        return self._environment.profile_wait_seconds
 
     def authorize(self) -> str:
         return f"{self.issuer()}/protocol/openid-connect/auth"

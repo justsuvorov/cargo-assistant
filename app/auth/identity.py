@@ -52,7 +52,7 @@ class Local:
         self._person: Final = Person(
             user,
             "Локальный пользователь",
-            frozenset({"user", "expert", "admin"}),
+            frozenset({"user", "admin"}),
         )
 
     def id(self) -> str:

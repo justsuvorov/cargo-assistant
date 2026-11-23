@@ -66,6 +66,7 @@ metadata:
   namespace: cargo-assistant
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "300m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "330"
 spec:
   ingressClassName: replace-with-class
   rules:

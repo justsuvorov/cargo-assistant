@@ -47,30 +47,33 @@ def test_accepts_token_signed_by_known_key(tmp_path: Path) -> None:
             {
                 "iss": f"http://kc.local/realms/{realm}",
                 "preferred_username": "ivanov",
-                "realm_access": {"roles": ["cargo_expert"]},
+                "realm_access": {"roles": ["cargo_admin"]},
             },
         )
     )
     assert_that(
-        (identity.name(), identity.allows("expert")),
-        equal_to(("ivanov", True)),
+        (identity.name(), identity.allows("admin"), identity.allows("user")),
+        equal_to(("ivanov", True, True)),
         "Verified token does not give the name and roles",
     )
 
 
-def test_lets_expert_do_what_user_does(tmp_path: Path) -> None:
+def test_keeps_the_integration_role_apart_from_the_user_role(tmp_path: Path) -> None:
     realm = f"r{random.randint(1, 999)}"
     private, keys = pair()
     identity = Keycloak(settings(tmp_path, realm), keys).identity(
         token(
             private,
-            {"iss": f"http://kc.local/realms/{realm}", "realm_access": {"roles": ["cargo_expert"]}},
+            {
+                "iss": f"http://kc.local/realms/{realm}",
+                "realm_access": {"roles": ["cargo_integration"]},
+            },
         )
     )
     assert_that(
-        identity.allows("user"),
-        equal_to(True),
-        "Expert is not allowed what a user is allowed",
+        (identity.allows("integration"), identity.allows("user")),
+        equal_to((True, False)),
+        "Integration role gives the rights of a user or is not recognized",
     )
 
 

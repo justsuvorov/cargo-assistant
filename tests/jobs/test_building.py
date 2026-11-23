@@ -110,7 +110,7 @@ async def build(tmp_path: Path, files: tuple[Blob, ...], model: Model) -> tuple[
     (tmp_path / ".env").write_text("WORKER_JOB_TIMEOUT=60\n", encoding="utf-8")
     pipelines = Building(
         Workbench(storage, tmp_path / "soffice"),
-        Folios(database, Utc()),
+        Folios(database),
         shelving,
         Given(model, []),
         Silent(),
@@ -130,7 +130,7 @@ async def saves_draft_with_requisites_from_the_model(tmp_path: Path) -> tuple[st
         "profile.amendment.1": json.dumps({"passages": []}),
     }
     database, policy, job = await build(tmp_path, package(number), FakeModel(answers))
-    profile = (await Folios(database, Utc()).latest(policy)).profile
+    profile = (await Folios(database).latest(policy)).profile
     snapshot = await Queue(database, Utc()).snapshot(job)
     await database.close()
     return (profile.number == number and "x") or "", profile.issued, snapshot.status
@@ -155,7 +155,7 @@ async def times_every_stage_of_the_build(tmp_path: Path) -> list[str]:
 async def saves_the_prompt_version_with_the_draft(tmp_path: Path) -> str:
     answers = {"profile.policy": json.dumps({"passages": []})}
     database, policy, _ = await build(tmp_path, package("77")[:1], FakeModel(answers))
-    prompt = (await Folios(database, Utc()).latest(policy)).prompt
+    prompt = (await Folios(database).latest(policy)).prompt
     await database.close()
     return prompt
 

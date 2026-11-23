@@ -221,10 +221,7 @@ class Journaled:
             profile = await session.scalar(
                 select(func.max(PolicyProfile.version))
                 .join(Declaration, Declaration.policy_id == PolicyProfile.policy_id)
-                .where(
-                    Declaration.id == int(str(job.payload.get("declaration_id", 0))),
-                    PolicyProfile.status == "approved",
-                )
+                .where(Declaration.id == int(str(job.payload.get("declaration_id", 0))))
             )
             session.add(
                 JobRun(

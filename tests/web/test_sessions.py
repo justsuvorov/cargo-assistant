@@ -173,7 +173,7 @@ async def work(config: EnvSettings, models: Models) -> int:
     queue = Queue(database, Utc())
     storage = DiskStorage(config.storage())
     bench = Workbench(storage, config.soffice())
-    folio = Folios(database, Utc())
+    folio = Folios(database)
     pool = ThreadPoolExecutor(2)
     kit = Kit(config.cards(), storage, Stamp("t", "c", "p", "m"), Postponing(), pool)
     pipelines = Routed(
