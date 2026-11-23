@@ -3,7 +3,7 @@ from typing import final
 
 @final
 class WaitingError(Exception):
-    """Job that cannot go on until something happens outside it, such as an approved profile."""
+    """Job that cannot go on until something happens outside it, such as a built profile."""
 
     __slots__ = ()
 
@@ -17,7 +17,7 @@ class MissingProfileError(Exception):
 
 @final
 class NotReadyError(Exception):
-    """Profile that cannot be approved because requisites are missing or it is out of date."""
+    """Profile version that could not be saved because another version took its number."""
 
     __slots__ = ()
 

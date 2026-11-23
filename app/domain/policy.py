@@ -6,9 +6,9 @@ from app.domain.shipment import Shipment
 
 
 class Policy(Protocol):
-    """Approved profile of a general policy with its amendments and special conditions.
+    """Profile of a general policy with its amendments and special conditions.
 
-    A clause has three answers: a stated clause; Absent when the approved profile does not
+    A clause has three answers: a stated clause; Absent when the profile does not
     state it; UnboundError when the declaration is bound to no policy at all. Asking for a
     clause raises UnreadableError when its revision cannot be chosen, so that a card tells an
     unknown clause from an absent one and asks a person.
@@ -23,7 +23,7 @@ class Policy(Protocol):
 
 @final
 class Vacant:
-    """Policy cited by a declaration whose profile is not loaded or not approved yet."""
+    """Policy cited by a declaration whose profile is not built or not loaded yet."""
 
     __slots__ = ("_number",)
 

@@ -13,7 +13,7 @@ class Clause(Fact, Protocol):
 
 @final
 class Absent:
-    """Policy clause that the approved profile does not contain."""
+    """Policy clause that the profile of the policy does not contain."""
 
     __slots__ = ("_key",)
 
