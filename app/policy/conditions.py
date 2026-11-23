@@ -191,8 +191,8 @@ class Missing:
 class Grid:
     """Sheet of a workbook read whole: merged cells are spread over their ranges.
 
-    A row with a single filled cell that is not a part of a merge over several rows is a heading
-    of a section; the colour of cells is not read.
+    A row with a single filled cell that is merged over several columns of the row or centered
+    across the selection is a heading of a section; the colour of cells is not read.
     """
 
     __slots__ = ("_sheet",)
@@ -204,15 +204,20 @@ class Grid:
         original = [
             [Shown(cell).text() for cell in row] for row in self._sheet.iter_rows(values_only=True)
         ]
-        tall = {
+        wide = {
             (area.min_row, area.min_col)
             for area in self._sheet.merged_cells.ranges
-            if area.max_row > area.min_row
+            if area.max_col > area.min_col and area.max_row == area.min_row
         }
         return Table(
             self._spread(original),
             tuple(
-                len(filled) == 1 and (number, filled[0]) not in tall
+                len(filled) == 1
+                and (
+                    (number, filled[0]) in wide
+                    or self._sheet.cell(number, filled[0]).alignment.horizontal
+                    == "centerContinuous"
+                )
                 for number, filled in (
                     (number, [column for column, cell in enumerate(row, 1) if cell])
                     for number, row in enumerate(original, 1)
