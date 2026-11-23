@@ -123,11 +123,7 @@ async def starts_twice(tmp_path: Path, *, built: str) -> tuple[int, int]:
     async with database.session() as session:
         policy = (await session.scalars(select(Policy))).one()
         if built == "profile":
-            session.add(
-                PolicyProfile(
-                    policy_id=policy.id, version=1, body={}, status="approved", approved_by="x"
-                )
-            )
+            session.add(PolicyProfile(policy_id=policy.id, version=1, body={}))
         if built == "failed":
             job = await session.get(Job, policy.job_id)
             assert job is not None
