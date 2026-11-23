@@ -13,13 +13,8 @@
 {% if view.started() %}
   {% set basis = view.basis %}
   <h2>Профиль полиса</h2>
-  {% if basis.status == "approved" %}
-  <p>Профиль подтверждён, версия {{ basis.version }}. <a href="/policies/{{ view.policy.id }}">Открыть профиль</a></p>
-  {% elif basis.status == "draft" %}
-  <div class="alert problems" role="alert">
-    <strong>Профиль не подтверждён.</strong> Сверка идёт по черновику, версия {{ basis.version }}: проверьте его и подтвердите,
-    следующие сессии по тем же файлам возьмут подтверждённый профиль. <a href="/policies/{{ view.policy.id }}">Открыть профиль</a>
-  </div>
+  {% if basis.status == "built" %}
+  <p>Профиль собран, версия {{ basis.version }}. <a href="/policies/{{ view.policy.id }}">Открыть профиль</a></p>
   {% elif view.build and not view.build.finished() %}
   <p>Профиль полиса собирается из генерального полиса и дополнительных соглашений, декларации ждут его.</p>
   {% else %}

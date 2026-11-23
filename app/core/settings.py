@@ -168,7 +168,6 @@ class EnvSettings:
     def role(self, name: str) -> str:
         return {
             "user": self._environment.keycloak_role_user,
-            "expert": self._environment.keycloak_role_expert,
             "admin": self._environment.keycloak_role_admin,
         }[name]
 

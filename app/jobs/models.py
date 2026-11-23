@@ -76,7 +76,7 @@ class PolicyDocument(Base):
 
 
 class PolicyProfile(Base):
-    """Versioned profile of a policy extracted from its documents and approved by an expert."""
+    """Versioned profile of a policy extracted from its documents."""
 
     __tablename__ = "policy_profiles"
     __table_args__ = (UniqueConstraint("policy_id", "version", name="uq_profile_version"),)
@@ -86,9 +86,6 @@ class PolicyProfile(Base):
     version: Mapped[int] = mapped_column(Integer)
     body: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     prompt_version: Mapped[str] = mapped_column(String(64), default="")
-    status: Mapped[str] = mapped_column(String(16), default="draft")
-    approved_by: Mapped[str] = mapped_column(String(128), default="")
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Job(Base):

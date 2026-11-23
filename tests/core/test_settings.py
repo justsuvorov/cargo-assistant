@@ -21,11 +21,11 @@ def test_builds_issuer_from_keycloak_address_and_realm(tmp_path: Path) -> None:
 
 def test_maps_logical_role_to_configured_name(tmp_path: Path) -> None:
     name = f"role{random.randint(1, 999)}"
-    (tmp_path / ".env").write_text(f"KEYCLOAK_ROLE_EXPERT={name}\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(f"KEYCLOAK_ROLE_ADMIN={name}\n", encoding="utf-8")
     assert_that(
-        EnvSettings(Environment(str(tmp_path / ".env"))).role("expert"),
+        EnvSettings(Environment(str(tmp_path / ".env"))).role("admin"),
         equal_to(name),
-        "Expert role is not taken from settings",
+        "Admin role is not taken from settings",
     )
 
 

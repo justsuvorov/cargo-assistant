@@ -91,7 +91,5 @@ class Keycloak:
         )
 
     def _roles(self, granted: frozenset[str]) -> frozenset[str]:
-        known = tuple(
-            name for name in ("user", "expert", "admin") if self._settings.role(name) in granted
-        )
+        known = tuple(name for name in ("user", "admin") if self._settings.role(name) in granted)
         return frozenset(known + (("user",) if known else ()))

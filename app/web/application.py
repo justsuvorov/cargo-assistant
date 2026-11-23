@@ -66,7 +66,7 @@ def create_app(settings: Settings) -> FastAPI:
             (Utc(), LogJournal(logging.getLogger("web"))),
         ),
         Shelving(database, queue),
-        Folios(database, Utc()),
+        Folios(database),
         passport(settings),
         session(settings, seal),
         seal,

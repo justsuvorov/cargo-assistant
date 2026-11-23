@@ -173,7 +173,7 @@ async def work(config: EnvSettings, models: Models) -> int:
     queue = Queue(database, Utc())
     storage = DiskStorage(config.storage())
     bench = Workbench(storage, config.soffice())
-    folio = Folios(database, Utc())
+    folio = Folios(database)
     pool = ThreadPoolExecutor(2)
     kit = Kit(config.cards(), storage, Stamp("t", "c", "p", "m"), Postponing(), pool)
     pipelines = Routed(
@@ -300,7 +300,7 @@ def test_carries_a_folder_from_the_choice_to_the_result_files_and_the_zip(
             count >= 3,
             names,
             files,
-            "Профиль не подтверждён" in page,
+            "Профиль собран" in page,
             "Готово 2 из 2" in page,
         ),
         equal_to(
@@ -367,7 +367,7 @@ def test_builds_the_profile_again_in_the_second_session_for_the_same_files(tmp_p
         asyncio.run(asyncio.wait_for(work(config, Given(model)), 120))
         page = client.get("/sessions/2").text
     assert_that(
-        (model.count() - calls, "Готово 1 из 1" in page, "черновику" in page),
+        (model.count() - calls, "Готово 1 из 1" in page, "Профиль собран" in page),
         equal_to((calls, True, True)),
         "Second session of the same files does not build its own profile",
     )

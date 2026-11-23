@@ -241,6 +241,6 @@ class Saving:
 
     async def run(self, job: Snapshot) -> None:
         policy_id = int(str(job.payload["policy_id"]))
-        version = await self._folio.draft(policy_id, self._profile.get(), self._prompt.get())
+        version = await self._folio.save(policy_id, self._profile.get(), self._prompt.get())
         await self._packages.classify(policy_id, self._package.get())
         self._journal.info(f"Черновик профиля сохранён версией {version}", job.id, 0)

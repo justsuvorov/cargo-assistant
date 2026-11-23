@@ -270,7 +270,7 @@ async def resumed_job_of_policy(database: Database, *, profile: bool, build: str
             )
         )
         if profile:
-            session.add(PolicyProfile(policy_id=1, version=1, body={}, status="draft"))
+            session.add(PolicyProfile(policy_id=1, version=1, body={}))
         await session.commit()
     await queue.claim(2)
     await queue.wait(waiting, "Ожидает сборки профиля полиса")

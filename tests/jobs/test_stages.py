@@ -8,7 +8,6 @@ from pathlib import Path
 from hamcrest import assert_that, equal_to, raises
 from pydantic import BaseModel
 
-from app.core.clock import Utc
 from app.domain.place import Spot
 from app.domain.semantics import Inquiry
 from app.jobs.building import Workbench
@@ -72,15 +71,13 @@ async def prepare(path: Path, *, bound: bool, build: str = "") -> tuple[Database
             )
         )
         await session.commit()
-    return database, Folios(database, Utc())
+    return database, Folios(database)
 
 
 async def passes(tmp_path: Path, *, bound: bool, build: str, profile: str) -> str:
     database, folio = await prepare(tmp_path, bound=bound, build=build)
     if profile:
-        await folio.draft(1, Profile(number="A", issued=date(2025, 1, 1), insurer="B", clauses={}))
-    if profile == "approved":
-        await folio.approve(1, 1, "owner")
+        await folio.save(1, Profile(number="A", issued=date(2025, 1, 1), insurer="B", clauses={}))
     try:
         await Profiled(folio, database).run(snapshot())
     except WaitingError as error:
@@ -100,23 +97,13 @@ def test_waits_for_the_build_of_the_profile_that_goes(tmp_path: Path) -> None:
     )
 
 
-def test_passes_with_a_draft_profile_without_waiting_for_an_expert(tmp_path: Path) -> None:
+def test_passes_with_a_built_profile_without_waiting_for_anybody(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(
-            asyncio.wait_for(passes(tmp_path, bound=True, build="done", profile="draft"), 30)
+            asyncio.wait_for(passes(tmp_path, bound=True, build="done", profile="built"), 30)
         ),
         equal_to("passed"),
-        "Declaration of a policy with a draft profile does not go on without an expert",
-    )
-
-
-def test_passes_with_an_approved_profile(tmp_path: Path) -> None:
-    assert_that(
-        asyncio.run(
-            asyncio.wait_for(passes(tmp_path, bound=True, build="done", profile="approved"), 30)
-        ),
-        equal_to("passed"),
-        "Declaration of a policy with an approved profile is not let through",
+        "Declaration of a policy with a built profile does not go on at once",
     )
 
 

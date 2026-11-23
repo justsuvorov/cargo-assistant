@@ -12,7 +12,6 @@ data:
   KEYCLOAK_REALM: cargo
   KEYCLOAK_CLIENT_ID: cargo-assistant
   KEYCLOAK_ROLE_USER: cargo_user
-  KEYCLOAK_ROLE_EXPERT: cargo_expert
   KEYCLOAK_ROLE_ADMIN: cargo_admin
   SESSION_SECURE: "true"
   SESSION_HOURS: "12"

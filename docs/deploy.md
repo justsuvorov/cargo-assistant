@@ -103,6 +103,7 @@ curl -i http://localhost:8080/health
 | `SESSION_SECURE` | cookie только по HTTPS; `false` — лишь для http без TLS | `true` |
 | `SESSION_HOURS` | срок сессии в часах; по истечении снова вход | `12` |
 | `APP_BASE_URL` | внешний адрес для redirect_uri, если за прокси схема или хост определяются неверно | пусто |
+| `KEYCLOAK_ROLE_USER`, `KEYCLOAK_ROLE_ADMIN` | роли realm для обычных пользователей и администратора | `cargo_user`, `cargo_admin` |
 | `FORWARDED_ALLOW_IPS` | адреса, которым uvicorn верит в `X-Forwarded-*` (адрес ingress или `*`) | `127.0.0.1` |
 | `FOLDER_MAX_MB` | предел размера папки сессии целиком (в МБ; для zip — и после распаковки); больше — ошибка на странице «Новая сессия», файлы не сохраняются | `200` |
 | `CONDITIONS_MAX_MB` | предел размера файла особых условий клиента (в МБ) | `20` |

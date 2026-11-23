@@ -24,7 +24,7 @@ class Line:
 @dataclass(frozen=True)
 class Basis:
     """Profile of the policy as a page tells it: its status (none before the start, missing when
-    no profile was built, draft or approved), the version and the problems of the package."""
+    no profile was built, built otherwise), the version and the problems of the package."""
 
     status: str
     version: int

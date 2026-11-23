@@ -118,7 +118,7 @@ async def work(config: EnvSettings, shared: SpecialConditions, judges: Judges) -
         ThreadPoolExecutor(2),
         shared,
     )
-    folio = Folios(database, Utc())
+    folio = Folios(database)
     pipelines = Routed(
         Standard(Silent(), folio, database, bench, kit),
         Building(bench, folio, Shelving(database, queue), Unreachable(), Silent()),

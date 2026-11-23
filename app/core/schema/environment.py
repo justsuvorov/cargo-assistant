@@ -52,7 +52,6 @@ class Environment(BaseSettings):
     keycloak_client_id: str = ""
     keycloak_client_secret: SecretStr = SecretStr("")
     keycloak_role_user: str = "cargo_user"
-    keycloak_role_expert: str = "cargo_expert"
     keycloak_role_admin: str = "cargo_admin"
     session_secret: SecretStr = SecretStr("")
     session_secure: bool = True
