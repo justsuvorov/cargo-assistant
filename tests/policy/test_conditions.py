@@ -1,4 +1,6 @@
+from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
 from hamcrest import assert_that, contains_exactly, equal_to
 from openpyxl import Workbook
@@ -178,4 +180,137 @@ def test_does_not_give_whole_workbook(tmp_path: Path) -> None:
         [item.text() for item in found.items()],
         equal_to(["Условие 7"]),
         "SharedFile does not give only the row of the policy and not the whole workbook",
+    )
+
+
+def test_finds_sheets_by_name_without_case_spaces_and_edge_punctuation(tmp_path: Path) -> None:
+    path = _book(tmp_path / "a.xlsx", {" гп ": _GP, "Оборонный.": _DEFENSE})
+    shared = SharedFile(path, ("№",))
+    assert_that(
+        (len(shared.find("99ZZ02", "").items()), len(shared.find("55 DD", "").items())),
+        equal_to((1, 1)),
+        "SharedFile does not find the sheets named with other case, spaces or a trailing dot",
+    )
+
+
+def test_spreads_merged_insurant_over_all_rows_of_its_range(tmp_path: Path) -> None:
+    path = tmp_path / "a.xlsx"
+    book = Workbook()
+    book.remove(book.worksheets[0])
+    sheet = book.create_sheet()
+    sheet.title = "ОБОРОННЫЙ."
+    sheet.append(["Страхователь", "Перестрахование, при условии:", "Договор", "Форма работы"])
+    sheet.append(["Другой", "один", "", "x"])
+    sheet.append(["Ромашка", "первое", "", "прямая"])
+    sheet.append([None, "второе", "", "прямая"])
+    sheet.merge_cells("A3:A4")
+    book.save(path)
+    found = SharedFile(path, ("№",)).find("", "Ромашка")
+    assert_that(
+        [item.source().rsplit(", ", 1)[1] for item in found.items()],
+        equal_to(["строка 3", "строка 4"]),
+        "SharedFile does not relate the merged insurant to every row of its range",
+    )
+
+
+def test_names_section_of_defense_row_and_skips_headings_and_blanks(tmp_path: Path) -> None:
+    path = tmp_path / "a.xlsx"
+    book = Workbook()
+    book.remove(book.worksheets[0])
+    sheet = book.create_sheet()
+    sheet.title = "ОБОРОННЫЙ."
+    sheet.append(
+        ["Страхователь", "Перестрахование, при условии:", "Договор", "Срок", "Форма работы"]
+    )
+    sheet.append(["Ромашка", "до лимита", "", "", "прямая"])
+    sheet.append([])
+    sheet.append(["НЕ РАБОТАЮТ"])
+    sheet.merge_cells("A4:E4")
+    sheet.append(["Лютик", "никогда", "", "", "нет"])
+    book.save(path)
+    shared = SharedFile(path, ("№",))
+    assert_that(
+        (
+            shared.find("", "Ромашка").items()[0].text(),
+            shared.find("", "Лютик").items()[0].text(),
+            shared.find("", "не работают").items(),
+        ),
+        equal_to(
+            (
+                "Оборонный сегмент: Ромашка, перестрахование при условии «до лимита», "
+                "форма работы «прямая»",
+                "Оборонный сегмент, раздел «НЕ РАБОТАЮТ»: Лютик, перестрахование при условии "
+                "«никогда», форма работы «нет»",
+                (),
+            )
+        ),
+        "SharedFile does not name the section or does not skip headings and blank rows",
+    )
+
+
+def test_adds_validity_of_defense_row_from_date_and_text_even_when_expired(tmp_path: Path) -> None:
+    path = tmp_path / "a.xlsx"
+    book = Workbook()
+    book.remove(book.worksheets[0])
+    sheet = book.create_sheet()
+    sheet.title = "ОБОРОННЫЙ"
+    sheet.append(["Страхователь", "Перестрахование, при условии:", "Срок действия", "Форма работы"])
+    sheet.append(["Ромашка", "а", datetime(2020, 3, 5), "п"])
+    sheet.append(["Лютик", "б", "до конца года", "п"])
+    book.save(path)
+    shared = SharedFile(path, ("№",))
+    assert_that(
+        (
+            shared.find("", "Ромашка").items()[0].text().endswith(", срок действия до 05.03.2020"),
+            shared.find("", "Лютик").items()[0].text().endswith(", срок действия до до конца года"),
+        ),
+        equal_to((True, True)),
+        "SharedFile does not add the validity of a defense row, date or text",
+    )
+
+
+def test_adds_columns_of_general_sheet_and_finds_row_with_only_them(tmp_path: Path) -> None:
+    rows = [
+        [
+            "№ Генерального полиса",
+            "Особые условия",
+            "Согласование перевозок с БКС",
+            "Воен. / забастов. Риск",
+            "Валюта расчетов",
+        ],
+        ["N1", "Условие", "нужно", "", "EUR"],
+        ["N2", "", "", "покрыт", ""],
+        ["N3", "", "", "", ""],
+    ]
+    shared = SharedFile(_book(tmp_path / "a.xlsx", {"ГП": rows}), ("№",))
+    assert_that(
+        (
+            shared.find("N1", "").items()[0].text(),
+            shared.find("N2", "").items()[0].text(),
+            shared.find("N3", "").items(),
+        ),
+        equal_to(
+            (
+                "Условие; Согласование перевозок с БКС: нужно; Валюта расчетов: EUR",
+                "Воен. / забастов. Риск: покрыт",
+                (),
+            )
+        ),
+        "SharedFile does not add the extra columns of the general sheet to the condition",
+    )
+
+
+def test_reads_large_workbook_within_a_second(tmp_path: Path) -> None:
+    head = ["№ Генерального полиса", "Особые условия"] + [f"К{n}" for n in range(22)]
+    rows = [head] + [[f"N{n}", f"У{n}"] + ["т"] * 22 for n in range(3000)]
+    shared = SharedFile(_book(tmp_path / "a.xlsx", {"ГП": rows}), ("№",))
+    spans = []
+    for _ in range(3):
+        started = perf_counter()
+        found = shared.find("N2999", "")
+        spans.append(perf_counter() - started)
+    assert_that(
+        (len(found.items()), min(spans) < 1),
+        equal_to((1, True)),
+        "SharedFile does not read a workbook of 3000 rows and 24 columns within a second",
     )

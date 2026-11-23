@@ -5,6 +5,7 @@ from typing import Final, Protocol, final
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from openpyxl.worksheet.worksheet import Worksheet
 
 from app.domain.numbers import Numbered, Numbers
 from app.policy.outcome import Outcome, Result
@@ -36,6 +37,16 @@ class SpecialConditions(Protocol):
     def find(self, number: str, insurant: str) -> Outcome[Condition]: ...
 
 
+class Compared(Protocol):
+    """Text of a cell that can be compared as a column title, a sheet name or a person name."""
+
+    def title(self) -> str: ...
+
+    def name(self) -> str: ...
+
+    def sheet(self) -> str: ...
+
+
 class Page(Protocol):
     """Sheet of a workbook whose columns are told apart by the title in the first row."""
 
@@ -46,6 +57,10 @@ class Page(Protocol):
     def lines(self) -> range: ...
 
     def cell(self, line: int, title: str) -> str: ...
+
+    def heading(self, line: int) -> str: ...
+
+    def blank(self, line: int) -> bool: ...
 
 
 @final
@@ -84,15 +99,34 @@ class Spelling:
     def name(self) -> str:
         return " ".join(re.sub(r"[«»\"']", "", self._raw).lower().split())
 
+    def sheet(self) -> str:
+        return self.title().strip(".,;:!?-–—")
+
+
+@final
+class Shown:
+    """Text of a cell value where a date or a datetime is written as DD.MM.YYYY."""
+
+    __slots__ = ("_raw",)
+
+    def __init__(self, raw: object) -> None:
+        self._raw: Final = raw
+
+    def text(self) -> str:
+        text = str(self._raw or "").strip()
+        day = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?: \d{2}:\d{2}:\d{2})?", text)
+        return f"{day[3]}.{day[2]}.{day[1]}" if day else text
+
 
 @final
 class Table:
     """Rows of a sheet that exists; the first row holds the titles of the columns."""
 
-    __slots__ = ("_rows",)
+    __slots__ = ("_headings", "_rows")
 
-    def __init__(self, rows: tuple[tuple[str, ...], ...]) -> None:
+    def __init__(self, rows: tuple[tuple[str, ...], ...], headings: tuple[bool, ...]) -> None:
         self._rows: Final = rows
+        self._headings: Final = headings
 
     def absence(self) -> tuple[str, ...]:
         return ()
@@ -107,6 +141,12 @@ class Table:
         column = self._column(title)
         row = self._rows[line]
         return row[column] if 0 <= column < len(row) else ""
+
+    def heading(self, line: int) -> str:
+        return next((cell for cell in self._rows[line] if cell), "") if self._headings[line] else ""
+
+    def blank(self, line: int) -> bool:
+        return not any(self._rows[line])
 
     def _column(self, title: str) -> int:
         return next(
@@ -140,6 +180,54 @@ class Missing:
     def cell(self, _line: int, _title: str) -> str:
         return ""
 
+    def heading(self, _line: int) -> str:
+        return ""
+
+    def blank(self, _line: int) -> bool:
+        return True
+
+
+@final
+class Grid:
+    """Sheet of a workbook read whole: merged cells are spread over their ranges.
+
+    A row with a single filled cell that is not a part of a merge over several rows is a heading
+    of a section; the colour of cells is not read.
+    """
+
+    __slots__ = ("_sheet",)
+
+    def __init__(self, sheet: Worksheet) -> None:
+        self._sheet: Final = sheet
+
+    def table(self) -> Table:
+        original = [
+            [Shown(cell).text() for cell in row] for row in self._sheet.iter_rows(values_only=True)
+        ]
+        tall = {
+            (area.min_row, area.min_col)
+            for area in self._sheet.merged_cells.ranges
+            if area.max_row > area.min_row
+        }
+        return Table(
+            self._spread(original),
+            tuple(
+                len(filled) == 1 and (number, filled[0]) not in tall
+                for number, filled in (
+                    (number, [column for column, cell in enumerate(row, 1) if cell])
+                    for number, row in enumerate(original, 1)
+                )
+            ),
+        )
+
+    def _spread(self, original: list[list[str]]) -> tuple[tuple[str, ...], ...]:
+        rows = [list(row) for row in original]
+        for area in self._sheet.merged_cells.ranges:
+            for line in range(area.min_row, area.max_row + 1):
+                for column in range(area.min_col, area.max_col + 1):
+                    rows[line - 1][column - 1] = original[area.min_row - 1][area.min_col - 1]
+        return tuple(tuple(row) for row in rows)
+
 
 @final
 class GeneralSheet:
@@ -160,15 +248,33 @@ class GeneralSheet:
         return Result(
             tuple(
                 Found(
-                    self._page.cell(line, "Особые условия"),
+                    self._text(line),
                     f"{self._book}, лист «ГП», строка {line + 1}",
                     prevails=False,
                 )
                 for line in self._page.lines()
                 if self._numbers.same(number, self._page.cell(line, "№ Генерального полиса"))
-                and self._page.cell(line, "Особые условия")
+                and self._text(line)
             ),
             (),
+        )
+
+    def _text(self, line: int) -> str:
+        return "; ".join(
+            part
+            for part in (
+                self._page.cell(line, "Особые условия"),
+                *(
+                    f"{title}: {self._page.cell(line, title)}"
+                    for title in (
+                        "Согласование перевозок с БКС",
+                        "Воен. / забастов. Риск",
+                        "Валюта расчетов",
+                    )
+                    if self._page.cell(line, title)
+                ),
+            )
+            if part
         )
 
 
@@ -198,7 +304,8 @@ class DefenseSheet:
                     prevails=False,
                 )
                 for line in self._page.lines()
-                if self._same(line, number, insurant)
+                if not (self._page.blank(line) or self._page.heading(line))
+                and self._same(line, number, insurant)
             ),
             (),
         )
@@ -207,9 +314,19 @@ class DefenseSheet:
         who = self._page.cell(line, "Страхователь") or self._page.cell(line, "Договор")
         reinsurance = self._page.cell(line, "Перестрахование, при условии:")
         form = self._page.cell(line, "Форма работы")
+        until = self._page.cell(line, "Срок действия")
+        section = next(
+            (
+                self._page.heading(back)
+                for back in range(line - 1, 0, -1)
+                if self._page.heading(back)
+            ),
+            "",
+        )
         return (
-            f"Оборонный сегмент: {who}, перестрахование при условии «{reinsurance}», "
-            f"форма работы «{form}»"
+            f"Оборонный сегмент{f', раздел «{section}»' if section else ''}: {who}, "
+            f"перестрахование при условии «{reinsurance}», форма работы «{form}»"
+            f"{f', срок действия до {until}' if until else ''}"
         )
 
     def _same(self, line: int, number: str, insurant: str) -> bool:
@@ -256,7 +373,8 @@ class ClientFile:
 class SharedFile:
     """Lookup over the shared workbook of the insurer, of which only the matching rows are given.
 
-    The sheets are told apart by name and the columns by the title, both without case and spaces.
+    The sheets are told apart by name and the columns by the title, both without case, spaces and
+    punctuation at the edges.
     Numbers are compared as the card of the policy field compares them, ignoring the given
     characters.
     """
@@ -289,16 +407,10 @@ class SharedFile:
         return Result((), ("в общем файле особых условий нет строк для этого полиса",))
 
     def _pages(self) -> tuple[Page, Page]:
-        workbook = load_workbook(self._path, read_only=True, data_only=True)
+        workbook = load_workbook(self._path, data_only=True)
         try:
             tables = {
-                Spelling(sheet.title).title(): Table(
-                    tuple(
-                        tuple(str(cell or "").strip() for cell in row)
-                        for row in sheet.iter_rows(values_only=True)
-                    )
-                )
-                for sheet in workbook.worksheets
+                Spelling(sheet.title).sheet(): Grid(sheet).table() for sheet in workbook.worksheets
             }
         finally:
             workbook.close()
