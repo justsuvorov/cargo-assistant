@@ -191,7 +191,7 @@ def test_has_no_forms_to_edit_or_approve_the_profile(tmp_path: Path) -> None:
     assert_that(
         (codes, "<textarea" in html, "Подтвердить" in html, "не подтверждён" in html),
         equal_to(((404, 404), False, False, False)),
-        "Page of the policy still offers to edit or approve the profile",
+        "Page of the policy does not drop the forms to edit or approve the profile",
     )
 
 
@@ -207,7 +207,7 @@ def test_shows_the_session_profile_without_marks_of_approval(tmp_path: Path) -> 
             word in text.lower() for text in (page, policy) for word in ("подтвержд", "черновик")
         ),
         equal_to((False, False, False, False)),
-        "Pages still talk about approval or a draft of the profile",
+        "Pages do not stop talking about approval or a draft of the profile",
     )
 
 
