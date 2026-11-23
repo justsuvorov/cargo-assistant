@@ -58,25 +58,6 @@ def test_accepts_token_signed_by_known_key(tmp_path: Path) -> None:
     )
 
 
-def test_keeps_the_integration_role_apart_from_the_user_role(tmp_path: Path) -> None:
-    realm = f"r{random.randint(1, 999)}"
-    private, keys = pair()
-    identity = Keycloak(settings(tmp_path, realm), keys).identity(
-        token(
-            private,
-            {
-                "iss": f"http://kc.local/realms/{realm}",
-                "realm_access": {"roles": ["cargo_integration"]},
-            },
-        )
-    )
-    assert_that(
-        (identity.allows("integration"), identity.allows("user")),
-        equal_to((True, False)),
-        "Integration role gives the rights of a user or is not recognized",
-    )
-
-
 def test_rejects_token_signed_by_unknown_key(tmp_path: Path) -> None:
     realm = f"r{random.randint(1, 999)}"
     _, keys = pair()

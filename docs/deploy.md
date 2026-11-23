@@ -104,8 +104,6 @@ curl -i http://localhost:8080/health
 | `SESSION_HOURS` | срок сессии в часах; по истечении снова вход | `12` |
 | `APP_BASE_URL` | внешний адрес для redirect_uri, если за прокси схема или хост определяются неверно | пусто |
 | `KEYCLOAK_ROLE_USER`, `KEYCLOAK_ROLE_ADMIN` | роли realm для обычных пользователей и администратора | `cargo_user`, `cargo_admin` |
-| `KEYCLOAK_ROLE_INTEGRATION` | сервисная роль внешнего сервиса: читает матрицу профиля любой сессии, остальные адреса ей закрыты | `cargo_integration` |
-| `PROFILE_WAIT_SECONDS` | сколько секунд запрос `GET /api/sessions/{id}/profile` ждёт сборки профиля, потом 504 | `300` |
 | `FORWARDED_ALLOW_IPS` | адреса, которым uvicorn верит в `X-Forwarded-*` (адрес ingress или `*`) | `127.0.0.1` |
 | `FOLDER_MAX_MB` | предел размера папки сессии целиком (в МБ; для zip — и после распаковки); больше — ошибка на странице «Новая сессия», файлы не сохраняются | `200` |
 | `CONDITIONS_MAX_MB` | предел размера файла особых условий клиента (в МБ) | `20` |
@@ -161,23 +159,6 @@ kubectl -n cargo-assistant create configmap cargo-ca --from-file=ca.pem=./ca.pem
   запустить заново.
 - Образ не подписан, секрет доступа к реестру (`imagePullSecrets`) в манифестах не описан:
   добавьте его, если реестр требует вход.
-
-## Матрица профиля для внешнего сервиса
-
-`GET /api/sessions/{id}/profile?date=ГГГГ-ММ-ДД[&declaration=<номер>]` отдаёт JSON: реквизиты ГП,
-по каждому пункту профиля редакцию на дату, особые условия и проблемы пакета. Вызывает внешний
-сервис с токеном Keycloak, полученным по client credentials.
-
-1. В Keycloak создайте роль realm `cargo_integration` (имя задаёт `KEYCLOAK_ROLE_INTEGRATION`).
-2. Создайте конфиденциальный клиент с включённым Service Accounts (client credentials), назначьте
-   его сервисному пользователю роль `cargo_integration`; роли `cargo_user` не давайте: с одной
-   сервисной ролью доступен только этот адрес, зато любой сессии.
-3. Добавьте в клиент `cargo-assistant` (`KEYCLOAK_CLIENT_ID`) audience mapper, чтобы `aud` токена
-   сервисного клиента содержал `KEYCLOAK_CLIENT_ID`.
-4. Если профиль ещё собирается, запрос ждёт до `PROFILE_WAIT_SECONDS` (по умолчанию 300 с) и
-   отвечает 504. Таймаут чтения ingress должен быть не меньше: в `api.yaml` задана аннотация
-   `nginx.ingress.kubernetes.io/proxy-read-timeout: "330"`; при изменении `PROFILE_WAIT_SECONDS`
-   поправьте её, для другого класса ingress задайте эквивалент.
 
 ## Вход через Keycloak
 

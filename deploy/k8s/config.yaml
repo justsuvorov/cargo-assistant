@@ -13,8 +13,6 @@ data:
   KEYCLOAK_CLIENT_ID: cargo-assistant
   KEYCLOAK_ROLE_USER: cargo_user
   KEYCLOAK_ROLE_ADMIN: cargo_admin
-  KEYCLOAK_ROLE_INTEGRATION: cargo_integration
-  PROFILE_WAIT_SECONDS: "300"
   SESSION_SECURE: "true"
   SESSION_HOURS: "12"
   FOLDER_MAX_MB: "200"
