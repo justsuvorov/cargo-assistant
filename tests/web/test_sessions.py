@@ -34,6 +34,7 @@ from app.jobs.worker import Shift
 from app.llm.errors import MisconfiguredError
 from app.llm.fake import FakeModel
 from app.llm.model import Model
+from app.policy.conditions import SharedFile
 from app.storage.disk import DiskStorage
 from app.web.application import create_app
 
@@ -178,7 +179,9 @@ async def work(config: EnvSettings, models: Models) -> int:
     kit = Kit(config.cards(), storage, Stamp("t", "c", "p", "m"), Postponing(), pool)
     pipelines = Routed(
         Standard(Silent(), folio, database, bench, kit),
-        Building(bench, folio, Shelving(database, queue), models, Silent()),
+        Building(
+            bench, folio, (Shelving(database, queue), SharedFile(Path(""), ())), models, Silent()
+        ),
     )
     count = await Shift(queue, pipelines, config, Silent(), Blank()).drain()
     pool.shutdown()

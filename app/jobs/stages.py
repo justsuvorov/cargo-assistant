@@ -52,9 +52,6 @@ from app.storage.disk import Storage
 from app.storage.layout import Keys
 
 
-_UNSET = SharedFile(Path(""), ())
-
-
 @final
 class UnknownKindError(Exception):
     """Job kind that has no pipeline in this version of the service."""
@@ -279,8 +276,8 @@ class Standard:
 @final
 class Building:
     """Pipeline of a policy package: fetch, convert, read, extract with the model, construe the
-    special conditions with the model, save; the shared file of special conditions is not
-    configured unless it is given."""
+    special conditions with the model, save. The package comes with the shared file of special
+    conditions."""
 
     __slots__ = ("_bench", "_folio", "_journal", "_models", "_packages", "_shared")
 
@@ -288,17 +285,16 @@ class Building:
         self,
         bench: Bench,
         folio: Folio,
-        packages: Packages,
+        packages: tuple[Packages, SpecialConditions],
         models: Models,
         journal: Journal,
-        shared: SpecialConditions = _UNSET,
     ) -> None:
         self._bench: Final = bench
         self._folio: Final = folio
-        self._packages: Final = packages
+        self._packages: Final = packages[0]
+        self._shared: Final = packages[1]
         self._models: Final = models
         self._journal: Final = journal
-        self._shared: Final = shared
 
     def stages(self, kind: str) -> tuple[Stage, ...]:
         if kind != "profile_build":

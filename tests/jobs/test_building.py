@@ -146,10 +146,9 @@ async def build(
     pipelines = Building(
         Workbench(storage, tmp_path / "soffice"),
         Folios(database),
-        shelving,
+        (shelving, lines[1]),
         Given(model, []),
         Silent(),
-        lines[1],
     )
     await Shift(
         queue, pipelines, EnvSettings(Environment(str(tmp_path / ".env"))), Silent(), Blank()
@@ -383,7 +382,7 @@ def test_asks_the_model_once_more_for_all_the_conditions(tmp_path: Path) -> None
     )
 
 
-async def asks_the_shared_file_by_the_profile(tmp_path: Path) -> list[tuple[str, str]]:
+async def asks_the_shared_file_by_the_profile(tmp_path: Path) -> list[str]:
     number = uuid.uuid4().hex[:8]
     rows = Rows(())
     model = FakeModel(

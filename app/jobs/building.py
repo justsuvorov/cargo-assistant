@@ -13,8 +13,8 @@ from app.jobs.folios import Folio
 from app.jobs.packages import Packages
 from app.jobs.queue import Snapshot
 from app.llm.model import Model
-from app.policy.directory import Directory
 from app.policy.conditions import ClientFile, Joined, SpecialConditions
+from app.policy.directory import Directory
 from app.policy.extraction import Extraction
 from app.policy.package import Package
 from app.policy.provisions import Provisions

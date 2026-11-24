@@ -69,10 +69,9 @@ async def run() -> None:
         Building(
             bench,
             folio,
-            Shelving(database, queue),
+            (Shelving(database, queue), shared),
             gateway,
             journal,
-            shared,
         ),
     )
     logbook = Careful(

@@ -30,6 +30,7 @@ from app.jobs.versions import Stamp
 from app.jobs.worker import Shift
 from app.llm.fake import FakeModel
 from app.llm.model import Model
+from app.policy.conditions import SharedFile
 from app.storage.disk import DiskStorage
 from app.web.application import create_app
 
@@ -126,7 +127,13 @@ async def work(config: EnvSettings, model: Model) -> None:
     kit = Kit(config.cards(), storage, Stamp("t", "c", "p", "m"), Postponing(), pool)
     pipelines = Routed(
         Standard(Silent(), folio, database, bench, kit),
-        Building(bench, folio, Shelving(database, queue), Given(model), Silent()),
+        Building(
+            bench,
+            folio,
+            (Shelving(database, queue), SharedFile(Path(""), ())),
+            Given(model),
+            Silent(),
+        ),
     )
     await asyncio.wait_for(Shift(queue, pipelines, config, Silent(), Blank()).drain(), 60)
     pool.shutdown()
