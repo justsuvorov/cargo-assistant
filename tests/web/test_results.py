@@ -121,7 +121,13 @@ async def work(config: EnvSettings, shared: SpecialConditions, judges: Judges) -
     folio = Folios(database)
     pipelines = Routed(
         Standard(Silent(), folio, database, bench, kit),
-        Building(bench, folio, Shelving(database, queue), Unreachable(), Silent()),
+        Building(
+            bench,
+            folio,
+            (Shelving(database, queue), SharedFile(Path(""), ())),
+            Unreachable(),
+            Silent(),
+        ),
     )
     count = await Shift(queue, pipelines, config, Silent(), Blank()).drain()
     await database.close()
@@ -251,8 +257,13 @@ def test_shows_special_conditions_of_both_files_on_the_result_page(tmp_path: Pat
     with TestClient(application) as client:
         html = client.get("/declarations/1").text
     assert_that(
-        ("Условие клиента" in html, "Общее условие" in html, "выше" in html),
-        equal_to((True, True, True)),
+        (
+            "Условие клиента" in html,
+            "Общее условие" in html,
+            "выше" in html,
+            "файл клиента условия.txt" in html,
+        ),
+        equal_to((True, True, True, True)),
         "Result page does not show the special conditions of the client and of the shared file",
     )
 
@@ -313,7 +324,7 @@ def test_gives_the_found_conditions_to_the_semantic_judge_as_notes_once(tmp_path
         equal_to(
             [
                 (
-                    "Условие клиента (источник: файл клиента; приоритет: выше)",
+                    "Условие клиента (источник: файл клиента условия.txt; приоритет: выше)",
                     "Общее условие (источник: общий файл fsc.xlsx, лист «ГП», строка 2; "
                     "приоритет: обычный)",
                 )

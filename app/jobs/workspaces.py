@@ -112,7 +112,7 @@ class Filing:
                 row.package_sha = surveyed.signature
                 row.client_file = surveyed.conditions.file()
                 row.client_chosen = surveyed.conditions.chosen()
-                row.client_lines = list(surveyed.conditions.lines())
+                row.client_lines = [list(pair) for pair in surveyed.conditions.lines()]
                 row.client_problems = list(surveyed.conditions.problems())
                 await session.commit()
             except Exception:

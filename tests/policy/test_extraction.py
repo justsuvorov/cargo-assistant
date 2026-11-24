@@ -1777,7 +1777,7 @@ def test_tells_the_model_about_the_beneficiary_and_the_premium_rate() -> None:
 def test_names_the_version_of_its_prompt() -> None:
     assert_that(
         Extraction(Bundle(Sheet("Полис")), FakeModel({})).version(),
-        equal_to("profile-2"),
+        equal_to("profile-3"),
         "Extraction does not name the version of its prompt",
     )
 
@@ -1789,4 +1789,108 @@ def test_does_not_ask_the_model_for_the_term_extension() -> None:
         "term_extension" in backend.conversations[0][0].text(),
         equal_to(False),
         "Model is still asked for the term extension that no card needs",
+    )
+
+
+def test_takes_the_demand_of_an_exact_address_of_each_route() -> None:
+    text = (
+        "Каждый конкретный маршрут транспортировки (город, улица / проспект / шоссе, промзона / "
+        "дом / склад) указывается в каждой конкретной Декларации об отгрузке"
+    )
+    assert_that(
+        Extraction(
+            Bundle(Sheet(f"9. Территория страхования: Российская Федерация. {text}.")),
+            FakeModel({"profile.policy": reading(passage("exact_address", "9", text))}),
+        )
+        .profile()
+        .clauses["exact_address"][0]
+        .text,
+        equal_to(text),
+        "Demand of an exact address of each route is not taken into the profile",
+    )
+
+
+def test_takes_the_demand_of_an_exact_address_from_an_amendment() -> None:
+    text = "Каждый конкретный маршрут транспортировки указывается в каждой Декларации"
+    assert_that(
+        Extraction(
+            Bundle(
+                Sheet("Полис"),
+                (Signed(2, f"Пункт 9 Полиса дополнить: «{text}».", date(2026, 3, 1)),),
+            ),
+            FakeModel(
+                {
+                    "profile.policy": reading(),
+                    "profile.amendment.2": reading(passage("exact_address", "9", text)),
+                }
+            ),
+        )
+        .profile()
+        .clauses["exact_address"][0]
+        .source,
+        equal_to("ДС 2 п. 9"),
+        "Demand of an exact address added by an amendment is not taken into the profile",
+    )
+
+
+def test_drops_a_demand_of_an_exact_address_that_the_document_does_not_hold() -> None:
+    assert_that(
+        Extraction(
+            Bundle(Sheet("9. Территория страхования: Российская Федерация.")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage("exact_address", "9", "Маршрут указывается с точным адресом")
+                    )
+                }
+            ),
+        )
+        .profile()
+        .clauses,
+        equal_to({}),
+        "Demand of an exact address that the document does not hold is not dropped",
+    )
+
+
+def test_records_a_demand_of_an_exact_address_that_the_document_does_not_hold() -> None:
+    assert_that(
+        Extraction(
+            Bundle(Sheet("9. Территория страхования: Российская Федерация.")),
+            FakeModel(
+                {
+                    "profile.policy": reading(
+                        passage("exact_address", "9", "Маршрут указывается с точным адресом")
+                    )
+                }
+            ),
+        )
+        .profile()
+        .problems,
+        has_item(
+            "Файл ГП: значение условия exact_address не найдено в тексте документа и отброшено"
+        ),
+        "Demand of an exact address that the document does not hold is not recorded in problems",
+    )
+
+
+def test_tells_the_model_about_the_exact_address_of_each_route() -> None:
+    backend = Scripted([reading()])
+    Extraction(Bundle(Sheet("Полис")), Strict(backend, Route("vsk", "m"), Memory(), 5.0)).profile()
+    text = backend.conversations[0][0].text()
+    assert_that(
+        ("exact_address" in text, "Каждый конкретный маршрут транспортировки" in text),
+        equal_to((True, True)),
+        "Model is not told about the demand of an exact address with its usual phrase",
+    )
+
+
+def test_asks_the_model_once_per_document_with_the_exact_address() -> None:
+    model = FakeModel({"profile.policy": reading(), "profile.amendment.1": reading()})
+    Extraction(
+        Bundle(Sheet("Полис"), (Signed(1, "Пункт 9 изложить", date(2026, 3, 1)),)), model
+    ).profile()
+    assert_that(
+        model.count(),
+        equal_to(2),
+        "Extraction does not ask the model once per document",
     )

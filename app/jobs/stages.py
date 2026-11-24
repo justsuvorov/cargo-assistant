@@ -13,6 +13,7 @@ from app.domain.verdict import Verdict
 from app.jobs.binding import Binding, Ingesting
 from app.jobs.building import (
     Bench,
+    Construing,
     Converting,
     Extracting,
     Fetching,
@@ -274,16 +275,24 @@ class Standard:
 
 @final
 class Building:
-    """Pipeline of a policy package: fetch, convert, read, extract with the model, save."""
+    """Pipeline of a policy package: fetch, convert, read, extract with the model, construe the
+    special conditions with the model, save. The package comes with the shared file of special
+    conditions."""
 
-    __slots__ = ("_bench", "_folio", "_journal", "_models", "_packages")
+    __slots__ = ("_bench", "_folio", "_journal", "_models", "_packages", "_shared")
 
     def __init__(
-        self, bench: Bench, folio: Folio, packages: Packages, models: Models, journal: Journal
+        self,
+        bench: Bench,
+        folio: Folio,
+        packages: tuple[Packages, SpecialConditions],
+        models: Models,
+        journal: Journal,
     ) -> None:
         self._bench: Final = bench
         self._folio: Final = folio
-        self._packages: Final = packages
+        self._packages: Final = packages[0]
+        self._shared: Final = packages[1]
         self._models: Final = models
         self._journal: Final = journal
 
@@ -299,6 +308,9 @@ class Building:
             Converting(self._bench, folder, self._journal),
             Reading(folder, package, self._journal),
             Extracting(self._models, package, profile, prompt),
+            Construing(
+                self._models, self._packages, self._shared, (profile, prompt), self._journal
+            ),
             Saving(self._folio, self._packages, package, (profile, prompt), self._journal),
         )
 

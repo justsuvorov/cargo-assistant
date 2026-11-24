@@ -19,9 +19,9 @@ class Inspected(Protocol):
 @final
 class Inventory:
     """Folder of a policy on a disk. The policy files lie in the folder itself, in the folder of
-    addenda, of special conditions and of carriers, as the layout of a policy folder says; every
-    other document of a subfolder, at any depth, is a declaration. Documents lying in the folder
-    itself are policy files, never declarations."""
+    addenda, of special conditions and of carriers, and memos of the client lie anywhere, as the
+    layout of a policy folder says; every other document of a subfolder, at any depth, is a
+    declaration. Documents lying in the folder itself are policy files, never declarations."""
 
     __slots__ = ("_root",)
 
@@ -63,6 +63,7 @@ class Inventory:
                 ("addendum", layout.amendments()),
                 ("conditions", layout.conditions()),
                 ("carriers", layout.carriers()),
+                ("memo", layout.memos()),
             )
             for path in paths
         )

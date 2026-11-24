@@ -330,7 +330,9 @@ def test_journals_the_start_of_the_session_with_its_number_and_count(tmp_path: P
     )
 
 
-async def opens_with_chosen_conditions(tmp_path: Path) -> tuple[str, bool, list[str], bool]:
+async def opens_with_chosen_conditions(
+    tmp_path: Path,
+) -> tuple[str, bool, list[list[str] | str], bool]:
     database, filing = await prepare(tmp_path)
     owner = word()
     number = await filing.open(
@@ -353,12 +355,14 @@ def test_chosen_conditions_file_replaces_the_one_of_the_folder_and_lies_under_th
 ) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(opens_with_chosen_conditions(tmp_path), 60)),
-        equal_to(("новое.txt", True, ["Новое"], True)),
+        equal_to(("новое.txt", True, [["Новое", "новое.txt"]], True)),
         "Chosen conditions file does not replace the folder one or does not lie under the session",
     )
 
 
-async def opens_with_folder_conditions(tmp_path: Path) -> tuple[str, bool, list[str]]:
+async def opens_with_folder_conditions(
+    tmp_path: Path,
+) -> tuple[str, bool, list[list[str] | str]]:
     database, filing = await prepare(tmp_path)
     number = await filing.open(
         word(), "A", "Пример", (*folder(), Blob("Особые условия/старое.txt", "Старое".encode()))
@@ -373,6 +377,6 @@ async def opens_with_folder_conditions(tmp_path: Path) -> tuple[str, bool, list[
 def test_takes_the_conditions_file_of_the_folder_when_none_is_chosen(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(opens_with_folder_conditions(tmp_path), 60)),
-        equal_to(("Особые условия/старое.txt", False, ["Старое"])),
+        equal_to(("Особые условия/старое.txt", False, [["Старое", "Особые условия/старое.txt"]])),
         "Conditions file of the folder is not taken when none is chosen",
     )

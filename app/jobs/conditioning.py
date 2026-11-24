@@ -5,6 +5,7 @@ from typing import Final, Protocol, final
 from app.core.journal import Journal
 from app.domain.declaration import Declaration as Filed
 from app.jobs.building import Cell
+from app.jobs.clients import Stored
 from app.jobs.database import Sessions
 from app.jobs.folios import Taken
 from app.jobs.models import Declaration, Workspace
@@ -61,20 +62,6 @@ class Listed:
 
 
 @final
-class Lines:
-    """Lines of the special conditions file of the client as they were read when the session
-    was opened."""
-
-    __slots__ = ("_lines",)
-
-    def __init__(self, lines: tuple[str, ...]) -> None:
-        self._lines: Final = lines
-
-    def conditions(self) -> tuple[str, ...]:
-        return self._lines
-
-
-@final
 class Conditioning:
     """Stage that looks for the special conditions of the declaration once: in the file of the
     client of its session and in the shared file of the insurer, by the number of the policy and
@@ -111,7 +98,7 @@ class Conditioning:
         started = time.perf_counter()
         listed = Listed(
             await asyncio.to_thread(
-                Joined((ClientFile(Lines(lines)), self._shared)).find,
+                Joined((ClientFile(lines), self._shared)).find,
                 number,
                 who,
             ),
@@ -126,7 +113,6 @@ class Conditioning:
             row.conditions = listed.table()
             row.conditions_problems = list(listed.problems())
             await session.commit()
-        # @todo #45:60min Подключить условия к accepted.<поле> после решения П-35
         found.put(listed)
         self._journal.info(
             f"Особые условия найдены за {spent:.3f} с: условий {len(listed.rows())}, "
@@ -135,7 +121,7 @@ class Conditioning:
             job.declaration(),
         )
 
-    async def _client(self, declaration_id: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    async def _client(self, declaration_id: int) -> tuple[Stored, tuple[str, ...]]:
         async with self._sessions.session() as session:
             row = await session.get(Declaration, declaration_id)
             workspace = (
@@ -144,7 +130,10 @@ class Conditioning:
                 else None
             )
         return (
-            (tuple(workspace.client_lines), tuple(workspace.client_problems))
+            (Stored(workspace.client_lines), tuple(workspace.client_problems))
             if workspace is not None
-            else ((), ("сессия декларации не найдена, файл особых условий клиента не прочитан",))
+            else (
+                Stored([]),
+                ("сессия декларации не найдена, файл особых условий клиента не прочитан",),
+            )
         )

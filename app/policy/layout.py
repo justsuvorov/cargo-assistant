@@ -7,6 +7,8 @@ _AMENDMENTS = frozenset({"дс", "ds"})
 _CONDITIONS = frozenset({"особые условия", "special conditions"})
 _CARRIERS = frozenset({"перевозчики", "carriers"})
 _SERVICE = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
+_MEMO = "памятка"
+_READABLE = frozenset({".doc", ".docx", ".pdf", ".txt", ".xlsx"})
 
 
 class Laid(Protocol):
@@ -20,14 +22,18 @@ class Laid(Protocol):
 
     def carriers(self) -> tuple[Path, ...]: ...
 
+    def memos(self) -> tuple[Path, ...]: ...
+
 
 @final
 class Layout:
     """Layout of a policy folder: policy files lie in the folder itself or in a subfolder GP.
 
     Amendments lie in the folder DS at any depth, special conditions and carriers in folders of
-    their own. Names of folders are compared in any letter case. Thumbnails, lock files of the
-    editor and hidden files are left out.
+    their own. A memo of the client is a doc, docx, pdf, txt or xlsx file with the word «памятка»
+    in its name at any depth, except the folders of amendments and special conditions, and it is
+    never a policy file. Names of folders are compared in any letter case. Thumbnails, lock files
+    of the editor and hidden files are left out.
     """
 
     __slots__ = ("_root",)
@@ -36,8 +42,13 @@ class Layout:
         self._root: Final = root
 
     def policies(self) -> tuple[Path, ...]:
-        return self._kept(self._root.iterdir()) + tuple(
-            path for folder in self._folders(_POLICY) for path in self._kept(folder.rglob("*"))
+        return tuple(
+            path
+            for path in self._kept(self._root.iterdir())
+            + tuple(
+                path for folder in self._folders(_POLICY) for path in self._kept(folder.rglob("*"))
+            )
+            if not self._memo(path)
         )
 
     def amendments(self) -> tuple[Path, ...]:
@@ -48,6 +59,19 @@ class Layout:
 
     def carriers(self) -> tuple[Path, ...]:
         return self._within(_CARRIERS)
+
+    def memos(self) -> tuple[Path, ...]:
+        apart = self._folders(_AMENDMENTS | _CONDITIONS)
+        return tuple(
+            path
+            for path in self._kept(self._root.rglob("*"))
+            if self._memo(path)
+            and path.suffix.lower() in _READABLE
+            and not any(path.is_relative_to(folder) for folder in apart)
+        )
+
+    def _memo(self, path: Path) -> bool:
+        return _MEMO in path.name.casefold()
 
     def _within(self, names: frozenset[str]) -> tuple[Path, ...]:
         return tuple(

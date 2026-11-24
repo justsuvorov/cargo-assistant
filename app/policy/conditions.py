@@ -22,9 +22,10 @@ class Condition(Protocol):
 
 
 class Written(Protocol):
-    """Lines of the special conditions file that the client put into the policy folder."""
+    """Lines of the special conditions files of the client, each with the path of its file; an
+    empty path means that the file is unknown."""
 
-    def conditions(self) -> tuple[str, ...]: ...
+    def conditions(self) -> tuple[tuple[str, str], ...]: ...
 
 
 class SpecialConditions(Protocol):
@@ -360,7 +361,8 @@ class Joined:
 
 @final
 class ClientFile:
-    """Lookup over the special conditions file of the client, whose lines prevail on conflict."""
+    """Lookup over the special conditions files and memos of the client, whose lines prevail on
+    conflict; each condition names the file it comes from."""
 
     __slots__ = ("_package",)
 
@@ -368,10 +370,18 @@ class ClientFile:
         self._package: Final = package
 
     def find(self, _number: str, _insurant: str) -> Outcome[Condition]:
-        lines = tuple(line.strip() for line in self._package.conditions() if line.strip())
+        lines = tuple(
+            (line.strip(), path) for line, path in self._package.conditions() if line.strip()
+        )
         if not lines:
             return Result((), ("файл особых условий клиента не найден или пуст",))
-        return Result(tuple(Found(line, "файл клиента", prevails=True) for line in lines), ())
+        return Result(
+            tuple(
+                Found(line, f"файл клиента {path}" if path else "файл клиента", prevails=True)
+                for line, path in lines
+            ),
+            (),
+        )
 
 
 @final

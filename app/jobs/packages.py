@@ -1,22 +1,27 @@
 from typing import Final, Protocol, final
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
+from app.jobs.clients import Stored
 from app.jobs.database import Sessions
-from app.jobs.models import Policy, PolicyDocument
+from app.jobs.models import Policy, PolicyDocument, Workspace
 from app.jobs.queue import Jobs
+from app.policy.conditions import Written
 from app.policy.package import Package
 from app.storage.relative import Relative
 
 
 class Packages(Protocol):
-    """Place where the package of a policy is found in the storage, built again and described."""
+    """Place where the package of a policy is found in the storage, built again and described,
+    with the special conditions of the client that its session keeps."""
 
     async def prefix(self, policy_id: int) -> str: ...
 
     async def rebuild(self, policy_id: int) -> int: ...
 
     async def classify(self, policy_id: int, package: Package) -> None: ...
+
+    async def client(self, policy_id: int) -> Written: ...
 
 
 @final
@@ -73,3 +78,10 @@ class Shelving:
                 for amendment in package.amendments()
             )
             await session.commit()
+
+    async def client(self, policy_id: int) -> Written:
+        async with self._sessions.session() as session:
+            kept = await session.scalar(
+                select(Workspace.client_lines).where(Workspace.policy_id == policy_id).limit(1)
+            )
+        return Stored(kept or [])

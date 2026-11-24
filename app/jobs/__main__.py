@@ -50,6 +50,7 @@ async def run() -> None:
     stamp = Stamp(
         version, Fingerprint(settings.cards()).hex(), settings.prompts(), settings.model()
     )
+    shared = SharedFile(settings.conditions(), spec(settings.cards() / "policy.yaml").params.ignore)
     pipelines = Routed(
         Standard(
             journal,
@@ -62,15 +63,13 @@ async def run() -> None:
                 stamp,
                 Unconfigured(Benches(gateway, journal, 1, environment.semantic_pack_size)),
                 ThreadPoolExecutor(settings.threads(), thread_name_prefix="semantic"),
-                SharedFile(
-                    settings.conditions(), spec(settings.cards() / "policy.yaml").params.ignore
-                ),
+                shared,
             ),
         ),
         Building(
             bench,
             folio,
-            Shelving(database, queue),
+            (Shelving(database, queue), shared),
             gateway,
             journal,
         ),

@@ -132,3 +132,26 @@ def test_signs_a_spreadsheet_of_the_folder_of_addenda_as_a_policy_file(tmp_path:
         equal_to(True),
         "Signature does not count a spreadsheet of the folder of addenda as a policy file",
     )
+
+
+def test_does_not_list_a_memo_of_the_client_as_a_declaration(tmp_path: Path) -> None:
+    put(tmp_path, "ГП.docx", b"policy")
+    put(tmp_path, "Декларации/Памятка по заполнению.xlsx")
+    put(tmp_path, "Декларации/508.xlsx")
+    assert_that(
+        Inventory(tmp_path).declarations(),
+        equal_to(("Декларации/508.xlsx",)),
+        "Inventory does not leave a memo of the client out of the declarations",
+    )
+
+
+def test_changes_signature_when_a_memo_of_the_client_changes(tmp_path: Path) -> None:
+    put(tmp_path, "ГП.docx", b"policy")
+    put(tmp_path, "Прочее/памятка.docx", b"one")
+    before = Inventory(tmp_path).signature()
+    put(tmp_path, "Прочее/памятка.docx", b"two")
+    assert_that(
+        Inventory(tmp_path).signature() != before,
+        equal_to(True),
+        "Signature does not change when a memo of the client changes",
+    )
