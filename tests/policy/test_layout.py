@@ -91,3 +91,48 @@ def test_takes_pdf_files_of_every_kind_of_document(tmp_path: Path) -> None:
         contains_inanyorder("a.pdf", "ДС/1/b.pdf", "Особые условия/c.pdf", "Перевозчики/d.pdf"),
         "Layout does not take pdf files among the documents of a policy folder",
     )
+
+
+def test_takes_memos_of_the_client_from_any_depth_of_the_folder(tmp_path: Path) -> None:
+    _touch(tmp_path, "Памятка клиента.docx", "Декларации/май/ПАМЯТКА.txt", "Прочее/памятка.pdf")
+    assert_that(
+        _names(tmp_path, Layout(tmp_path).memos()),
+        contains_inanyorder("Памятка клиента.docx", "Декларации/май/ПАМЯТКА.txt", "Прочее/памятка.pdf"),
+        "Layout does not take the memos of the client at any depth in any letter case",
+    )
+
+
+def test_leaves_memos_of_the_folder_of_amendments_out(tmp_path: Path) -> None:
+    _touch(tmp_path, "ДС/2/памятка.docx", "дс/Памятка.txt")
+    assert_that(
+        _names(tmp_path, Layout(tmp_path).memos()),
+        empty(),
+        "Layout takes a memo that lies in the folder of amendments",
+    )
+
+
+def test_takes_memos_only_of_readable_kinds(tmp_path: Path) -> None:
+    _touch(tmp_path, "памятка.doc", "памятка.xlsx", "памятка.jpg", "памятка.zip")
+    assert_that(
+        _names(tmp_path, Layout(tmp_path).memos()),
+        contains_inanyorder("памятка.doc", "памятка.xlsx"),
+        "Layout takes a memo that is not a doc, docx, pdf, txt or xlsx file",
+    )
+
+
+def test_leaves_memos_of_the_conditions_folder_to_the_conditions(tmp_path: Path) -> None:
+    _touch(tmp_path, "Особые условия/памятка.docx")
+    assert_that(
+        _names(tmp_path, Layout(tmp_path).memos()),
+        empty(),
+        "Layout takes a memo of the conditions folder twice",
+    )
+
+
+def test_does_not_take_a_memo_for_a_policy_file(tmp_path: Path) -> None:
+    _touch(tmp_path, "ГП.docx", "Памятка.docx", "ГП/памятка.pdf")
+    assert_that(
+        _names(tmp_path, Layout(tmp_path).policies()),
+        contains_inanyorder("ГП.docx"),
+        "Layout takes a memo of the client for a policy file",
+    )

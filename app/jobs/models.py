@@ -53,7 +53,7 @@ class Workspace(Base):
     package_sha: Mapped[str] = mapped_column(String(64), default="")
     client_file: Mapped[str] = mapped_column(String(512), default="")
     client_chosen: Mapped[bool] = mapped_column(Boolean, default=False)
-    client_lines: Mapped[list[str]] = mapped_column(JSON, default=list)
+    client_lines: Mapped[list[list[str] | str]] = mapped_column(JSON, default=list)
     client_problems: Mapped[list[str]] = mapped_column(JSON, default=list)
     policy_id: Mapped[int | None] = mapped_column(ForeignKey("policies.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)

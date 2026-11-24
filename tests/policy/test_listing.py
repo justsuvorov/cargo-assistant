@@ -3,7 +3,7 @@ from pathlib import Path
 from docx import Document
 from hamcrest import assert_that, contains_exactly, equal_to
 
-from app.policy.listing import Listing
+from app.policy.listing import Listing, Sourced
 
 
 def test_gives_each_non_blank_line_of_txt_in_utf8(tmp_path: Path) -> None:
@@ -63,4 +63,26 @@ def test_names_empty_file_in_problems(tmp_path: Path) -> None:
         (outcome.items(), outcome.problems()),
         equal_to(((), ("Документ a.txt пустой, текста нет",))),
         "Listing does not name an empty file in problems",
+    )
+
+
+def test_gives_each_line_with_the_file_it_comes_from(tmp_path: Path) -> None:
+    (tmp_path / "Прочее").mkdir()
+    (tmp_path / "a.txt").write_text("Первое\n\nВторое\n", encoding="utf-8")
+    (tmp_path / "Прочее" / "памятка.txt").write_text("Третье", encoding="utf-8")
+    assert_that(
+        Sourced((tmp_path / "a.txt", tmp_path / "Прочее" / "памятка.txt"), tmp_path)
+        .survey()
+        .items(),
+        contains_exactly(("Первое", "a.txt"), ("Второе", "a.txt"), ("Третье", "Прочее/памятка.txt")),
+        "Sourced does not give each non-blank line with the path of its file",
+    )
+
+
+def test_names_an_empty_file_with_lines_as_a_problem(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("  \n", encoding="utf-8")
+    assert_that(
+        len(Sourced((tmp_path / "a.txt",), tmp_path).survey().problems()),
+        equal_to(1),
+        "Sourced does not name an empty file as a problem",
     )

@@ -10,10 +10,10 @@ from app.policy.conditions import ClientFile, Joined, SharedFile
 
 
 class _Written:
-    def __init__(self, lines: tuple[str, ...]) -> None:
+    def __init__(self, lines: tuple[tuple[str, str], ...]) -> None:
         self._lines = lines
 
-    def conditions(self) -> tuple[str, ...]:
+    def conditions(self) -> tuple[tuple[str, str], ...]:
         return self._lines
 
 
@@ -128,7 +128,7 @@ def test_reports_broken_file_without_failing(tmp_path: Path) -> None:
 
 
 def test_client_file_gives_lines_that_prevail() -> None:
-    found = ClientFile(_Written(("Первое", "  ", "Второе"))).find("77AB01", "")
+    found = ClientFile(_Written((("Первое", ""), ("  ", ""), ("Второе", "")))).find("77AB01", "")
     assert_that(
         [(item.text(), item.source(), item.prevails()) for item in found.items()],
         contains_exactly(("Первое", "файл клиента", True), ("Второе", "файл клиента", True)),
@@ -147,7 +147,7 @@ def test_client_file_without_lines_reports_reason() -> None:
 
 def test_joined_puts_client_conditions_first(tmp_path: Path) -> None:
     shared = SharedFile(_book(tmp_path / "a.xlsx", {"ГП": _GP}), ("№",))
-    found = Joined((ClientFile(_Written(("Своё",))), shared)).find("99ZZ02", "")
+    found = Joined((ClientFile(_Written((("Своё", ""),))), shared)).find("99ZZ02", "")
     assert_that(
         [(item.text(), item.prevails()) for item in found.items()],
         contains_exactly(("Своё", True), ("Только морем", False)),
@@ -338,4 +338,15 @@ def test_finds_row_with_only_insurant_in_section_and_centered_heading(tmp_path: 
         ),
         equal_to((True, ())),
         "SharedFile does not find a row with only the insurant or does not see a centered heading",
+    )
+
+
+def test_client_file_names_the_file_of_each_line() -> None:
+    found = ClientFile(
+        _Written((("Первое", "Особые условия/u.docx"), ("Второе", "Прочее/Памятка.docx")))
+    ).find("77AB01", "")
+    assert_that(
+        [item.source() for item in found.items()],
+        contains_exactly("файл клиента Особые условия/u.docx", "файл клиента Прочее/Памятка.docx"),
+        "ClientFile does not name the file that each line comes from",
     )
