@@ -3,7 +3,15 @@ from typing import Final, Protocol, final
 
 from app.domain.remark import Note, Remark
 
-PLACEHOLDERS = ("reference", "entry", "amount", "limit", "policy_start", "policy_end")
+PLACEHOLDERS = (
+    "reference",
+    "entry",
+    "amount",
+    "limit",
+    "policy_start",
+    "policy_end",
+    "clause",
+)
 
 
 class Wording(Protocol):

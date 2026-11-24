@@ -5,7 +5,7 @@ from hamcrest import assert_that, equal_to
 from app.domain.status import Match, Mismatch
 from app.rules.probe import Constant, Grounded
 from app.rules.rows import Rowwise
-from app.rules.semantic import Asking
+from app.rules.semantic import Asking, Plain
 from app.rules.wording import Comments
 from tests.rules.fakes import Mute, Oracle, Paper, Profile, Text
 
@@ -24,7 +24,7 @@ def test_semantic_card_asks_one_batch_whatever_the_number_of_rows() -> None:
     oracle = Oracle(Match())
     Rowwise(
         "cargo",
-        Grounded("object", Asking((), "правило")),
+        Grounded("object", Asking((), Plain("правило"))),
         Comments({}),
         oracle,
     ).verdicts(_rows(random.randint(20, 60)), Profile({"object": Text("ГП п. 5", "грузы")}))
@@ -37,7 +37,7 @@ def test_semantic_card_asks_one_batch_whatever_the_number_of_rows() -> None:
 
 def test_same_values_get_the_same_verdict() -> None:
     verdicts = Rowwise(
-        "cargo", Grounded("object", Asking((), "")), Comments({}), Oracle(Mismatch())
+        "cargo", Grounded("object", Asking((), Plain(""))), Comments({}), Oracle(Mismatch())
     ).verdicts(
         Paper("15", "psg", ({"cargo": ("Мех",)}, {"cargo": ("Бумага",)}, {"cargo": ("Мех",)})),
         Profile({"object": Text("ГП п. 5", "грузы")}),
@@ -54,7 +54,7 @@ def test_each_shipment_gets_its_own_place() -> None:
         tuple(
             verdict.place().shipment()
             for verdict in Rowwise(
-                "cargo", Grounded("object", Asking((), "")), Comments({}), Oracle(Match())
+                "cargo", Grounded("object", Asking((), Plain(""))), Comments({}), Oracle(Match())
             ).verdicts(
                 Paper("15", "psg", ({"cargo": ("Мех",)}, {"cargo": ("Мех",)})),
                 Profile({"object": Text("ГП п. 5", "грузы")}),

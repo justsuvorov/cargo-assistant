@@ -1,4 +1,6 @@
+import logging
 import random
+import uuid
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
@@ -6,11 +8,14 @@ from pathlib import Path
 
 from hamcrest import assert_that, contains_string, equal_to, has_item, raises
 
+from app.core.journal import LogJournal
 from app.domain.money import Amount
 from app.domain.policy import Policy, Unbound, Vacant
 from app.domain.status import Match
+from app.llm.fake import FakeModel
 from app.rules.cards import Cards
 from app.rules.errors import CardError
+from app.semantic.bench import Bench
 from tests.rules.fakes import (
     Doubtful,
     Listening,
@@ -929,4 +934,244 @@ def test_insurer_policy_and_beneficiary_cards_are_the_header_of_the_table_form()
         Cards(_folder(), Mute()).header("psg"),
         equal_to(frozenset({"insurer", "policy", "beneficiary"})),
         "Cards does not take the header fields of the table form from the cards",
+    )
+
+
+def _special(clauses: Mapping[str, Text]) -> Policy:
+    return Profile(
+        {
+            "number": Text("ГП, преамбула", "0000T00GR0000", dates=(date(2026, 8, 26),)),
+            "object": Text("ГП п. 5", "грузы"),
+            "transport": Text("ГП п. 8", "автомобильным, авиационным транспортом"),
+            "territory": Text("ГП п. 9", "РФ"),
+            **clauses,
+        }
+    )
+
+
+def _rules(keys: tuple[str, ...]) -> frozenset[bool]:
+    oracle = Oracle(Match())
+    paper = Paper("27", "psg", (_row("Бумага", "Авто+авиа", "г. Третий"),))
+    policy = _special({key: Text("ГП п. 9.2", "условие") for key in keys})
+    for card in Cards(_folder(), oracle).cards("psg"):
+        card.verdicts(paper, policy)
+    return frozenset(
+        "Требуется точный адрес" in question.rule()
+        for batch in oracle.batches
+        for question in batch
+        if question.place().field() in {"departure", "transshipment", "destination"}
+    )
+
+
+def test_code_decides_that_the_route_needs_an_exact_address_by_the_profile() -> None:
+    assert_that(
+        (
+            _rules(("exact_address",)),
+            _rules(("exact_address", "address_waived")),
+            _rules(("address_required",)),
+            _rules(("address_waived", "address_required")),
+            _rules(()),
+        ),
+        equal_to(
+            (
+                frozenset({True}),
+                frozenset({False}),
+                frozenset({True}),
+                frozenset({True}),
+                frozenset({False}),
+            )
+        ),
+        "Cards does not ask for an exact address exactly when the profile requires it",
+    )
+
+
+def test_destination_without_an_exact_address_requirement_is_not_sent_to_a_person() -> None:
+    oracle = Oracle(Match())
+    paper = Paper("28", "psg", (_row("Бумага", "Авто", ""),))
+    policy = _special({})
+    for card in Cards(_folder(), oracle).cards("psg"):
+        card.verdicts(paper, policy)
+    assert_that(
+        tuple(
+            "без точного адреса" in question.rule() or "D-38" in question.rule()
+            for batch in oracle.batches
+            for question in batch
+            if question.place().field() == "destination"
+        ),
+        equal_to((False,)),
+        "Cards does not drop the review of a destination without an exact address",
+    )
+
+
+def _bench_calls(keys: tuple[str, ...]) -> int:
+    model = FakeModel(
+        {
+            "semantic.cargo": '{"answers": []}',
+            "semantic.departure+transshipment+destination": '{"answers": []}',
+        }
+    )
+    paper = Paper(
+        "29",
+        "psg",
+        tuple(
+            _row(random.choice(("Бумага", "Мех")), "Авто+авиа", random.choice(("г. А", "г. Б")))
+            for _ in range(random.randint(2, 30))
+        ),
+    )
+    policy = _special({key: Text("ГП п. 9.2", "условие") for key in keys})
+    bench = Bench(model, LogJournal(logging.getLogger("semantic")), 1, 100)
+    for card in Cards(_folder(), bench).cards("psg"):
+        card.verdicts(paper, policy)
+    return model.count()
+
+
+def test_exact_address_requirement_adds_no_model_calls() -> None:
+    assert_that(
+        (_bench_calls(()), _bench_calls(("exact_address",)), _bench_calls(("address_required",))),
+        equal_to((2, 2, 2)),
+        "Cards does not keep two model calls per declaration when an exact address is required",
+    )
+
+
+def test_values_accepted_by_special_conditions_match_without_the_model() -> None:
+    fields = ("cargo", "transport", "transshipment", "departure", "destination", "policy")
+    texts = {field: f"принято {uuid.uuid4().hex[:6]}" for field in fields}
+    policy = _special(
+        {
+            f"accepted.{field}": Text("Особые условия: памятка", entries=(text,))
+            for field, text in texts.items()
+        }
+    )
+    row = {**_row("Бумага", "Авто+авиа", ""), **{field: (text,) for field, text in texts.items()}}
+    paper = Paper("30", "psg", (row,))
+    assert_that(
+        {
+            card.field(): tuple(
+                (verdict.status().key(), verdict.reason().code())
+                for verdict in card.verdicts(paper, policy)
+            )
+            for card in Cards(_folder(), Mute()).cards("psg")
+            if card.field() in fields
+        },
+        equal_to({field: (("match", f"{field}.accepted"),) for field in fields}),
+        "Cards does not match a value accepted by the special conditions without the model",
+    )
+
+
+def _empty(field: str, transport: str, policy: Policy) -> tuple[str, str, str]:
+    row = {**_row("Бумага", transport, ""), field: ()}
+    card = next(
+        card for card in Cards(_folder(), Oracle(Match())).cards("psg") if card.field() == field
+    )
+    verdict = card.verdicts(Paper("31", "psg", (row,)), policy)[0]
+    return (verdict.status().key(), verdict.reason().code(), verdict.remark().comment())
+
+
+def test_empty_transshipment_of_a_mixed_carriage_matches_when_it_is_optional() -> None:
+    assert_that(
+        _empty(
+            "transshipment",
+            "Авто+авиа",
+            _special({"transshipment_optional": Text("Особые условия: письмо", "не указывать")}),
+        )[:2],
+        equal_to(("match", "transshipment.optional")),
+        "Cards does not match an empty transshipment that the special conditions make optional",
+    )
+
+
+def test_empty_transshipment_of_a_mixed_carriage_matches_with_the_phrase_to_write() -> None:
+    phrase = f"По решению перевозчика {random.randint(1, 99)}"
+    assert_that(
+        _empty(
+            "transshipment",
+            "Авто+авиа",
+            _special({"transshipment_hint": Text("Особые условия: памятка", phrase)}),
+        ),
+        equal_to(("match", "transshipment.hint", f"Вписать: {phrase}")),
+        "Cards does not match an empty transshipment with the phrase the specialist writes in",
+    )
+
+
+def test_empty_transshipment_of_a_mixed_carriage_without_special_conditions_is_a_mismatch() -> None:
+    assert_that(
+        _empty("transshipment", "Авто+авиа", _special({}))[:2],
+        equal_to(("mismatch", "transshipment.empty")),
+        "Cards does not keep an empty transshipment of a mixed carriage a mismatch",
+    )
+
+
+def test_empty_transport_matches_when_the_special_conditions_make_it_optional() -> None:
+    assert_that(
+        _empty(
+            "transport",
+            "",
+            _special({"transport_optional": Text("Особые условия: письмо", "не указывать")}),
+        ),
+        equal_to(
+            ("match", "transport.optional", "Вид транспорта не обязателен по особым условиям")
+        ),
+        "Cards does not match an empty transport that the special conditions make optional",
+    )
+
+
+def test_empty_fields_of_a_declaration_bound_to_no_policy_keep_their_status() -> None:
+    policy = Unbound(random.choice(("policy_unknown", "policy_profile")), "1")
+    assert_that(
+        (
+            _empty("transport", "", policy)[:2],
+            _empty("transshipment", "Авто+авиа", policy)[:2],
+        ),
+        equal_to((("mismatch", "transport.empty"), ("mismatch", "transshipment.empty"))),
+        "Cards changes the status of an empty field of a declaration bound to no policy",
+    )
+
+
+def _keys(field: str, transport: str) -> tuple[str, ...]:
+    listening = Listening()
+    card = next(card for card in Cards(_folder(), Mute()).cards("psg") if card.field() == field)
+    card.verdicts(Paper("32", "psg", (_row("Бумага", transport, ""),)), listening)
+    return tuple(dict.fromkeys(key for key in listening.keys if field in key))
+
+
+def test_special_conditions_are_asked_only_when_they_can_change_the_status() -> None:
+    assert_that(
+        (
+            _keys("transport", "Авто"),
+            _keys("transshipment", "Авто"),
+            _keys("transshipment", "Авто+авиа"),
+        ),
+        equal_to(
+            (
+                ("accepted.transport", "transport"),
+                ("accepted.transshipment",),
+                ("accepted.transshipment", "transshipment_optional", "transshipment_hint"),
+            )
+        ),
+        "Cards asks the special conditions when they cannot change the status",
+    )
+
+
+def test_excuse_without_its_comment_fails_loudly(tmp_path: Path) -> None:
+    folder = _card(
+        tmp_path,
+        "packaging",
+        {"params": "{excuses: [{clause: packaging_optional, status: match, outcome: optional}]}"},
+    )
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError, "optional"),
+        "Cards does not reject an excuse without the comment of its outcome",
+    )
+
+
+def test_precision_of_a_card_without_a_semantic_check_fails_loudly(tmp_path: Path) -> None:
+    folder = _card(
+        tmp_path,
+        "packaging",
+        {"params": "{precision: {demand: a, waiver: b, order: c, strict: строго}}"},
+    )
+    assert_that(
+        lambda: Cards(folder, Mute()).cards("vertical"),
+        raises(CardError, "precision"),
+        "Cards does not reject the precision of a card without a semantic check",
     )

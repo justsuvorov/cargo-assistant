@@ -47,21 +47,50 @@ class Doubted:
 
 @final
 class Emptied:
-    """Probe that gives the status of the card for an empty field or a field that holds only
-    a blank word such as «нет», and runs the inner probe otherwise."""
+    """Probe that runs the blank probe for an empty field or a field that holds only a blank
+    word such as «нет», and the inner probe otherwise."""
 
-    __slots__ = ("_probe", "_status", "_words")
+    __slots__ = ("_blank", "_probe", "_words")
 
-    def __init__(self, words: tuple[str, ...], status: Status, probe: Probe) -> None:
+    def __init__(self, words: tuple[str, ...], blank: Probe, probe: Probe) -> None:
         self._words: Final = words
-        self._status: Final = status
+        self._blank: Final = blank
         self._probe: Final = probe
 
     def outcome(self, field: Field, shipment: Shipment, policy: Policy) -> Outcome:
         folded = field.text().strip().casefold().strip(" .")
         if not field.filled() or not folded or folded in {word.casefold() for word in self._words}:
-            return Finding(self._status, "empty", {"entry": field.text()})
+            return self._blank.outcome(field, shipment, policy)
         return self._probe.outcome(field, shipment, policy)
+
+
+@final
+class Excused:
+    """Probe that gives its status when the profile states a clause of the special conditions
+    that changes it, such as a field the client may leave empty, worded with the text of that
+    clause, and runs the inner probe otherwise; a declaration bound to no policy has no special
+    conditions, so the inner probe decides alone."""
+
+    __slots__ = ("_key", "_name", "_probe", "_status")
+
+    def __init__(self, key: str, status: Status, name: str, probe: Probe) -> None:
+        self._key: Final = key
+        self._status: Final = status
+        self._name: Final = name
+        self._probe: Final = probe
+
+    def outcome(self, field: Field, shipment: Shipment, policy: Policy) -> Outcome:
+        try:
+            clause = policy.clause(self._key, shipment)
+        except UnboundError:
+            return self._probe.outcome(field, shipment, policy)
+        if not Stated(clause).exists():
+            return self._probe.outcome(field, shipment, policy)
+        return Finding(
+            self._status,
+            self._name,
+            {"reference": clause.reference(), "clause": clause.text(), "entry": field.text()},
+        )
 
 
 @final

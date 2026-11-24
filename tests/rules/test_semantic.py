@@ -5,7 +5,9 @@ from hamcrest import assert_that, equal_to
 from app.declarations.schema import Fields
 from app.domain.clause import Absent
 from app.domain.place import Spot
-from app.rules.semantic import Asking, Joint
+from app.domain.policy import Vacant
+from app.rules.fork import Flag
+from app.rules.semantic import Asking, Chosen, Joint, Plain
 from tests.rules.fakes import Paper, Profile, Text
 
 
@@ -28,7 +30,7 @@ def test_joint_clause_joins_texts_in_order() -> None:
 def test_question_holds_the_whole_value_and_the_exclusions() -> None:
     value = f"Продукты, {uuid.uuid4().hex}"
     question = (
-        Asking(("exclusions_cargo",), "правило")
+        Asking(("exclusions_cargo",), Plain("правило"))
         .outcome(
             Fields().field("cargo", (value,)),
             Text("ГП п. 5", "объект"),
@@ -41,4 +43,36 @@ def test_question_holds_the_whole_value_and_the_exclusions() -> None:
         (question.value(), question.clause().reference(), question.rule()),
         equal_to((value, "ГП п. 5; ГП п. 4", "правило")),
         "Asking does not ask the whole value against the clause and its exclusions",
+    )
+
+
+def test_chosen_rule_adds_the_text_of_the_condition_that_holds() -> None:
+    shipment = Paper("13", "psg", ({},)).shipments()[0]
+    rule = Chosen(Flag("demand"), "база", "строго", "")
+    assert_that(
+        (
+            rule.text(shipment, Profile({"demand": Text("ГП п. 9", "текст")})),
+            rule.text(shipment, Vacant("1")),
+        ),
+        equal_to(("база строго", "база")),
+        "Chosen does not add the text of the branch whose condition holds",
+    )
+
+
+def test_question_holds_the_rule_chosen_for_the_policy() -> None:
+    value = uuid.uuid4().hex
+    question = (
+        Asking((), Chosen(Flag("demand"), "база", "строго", "свободно"))
+        .outcome(
+            Fields().field("destination", (value,)),
+            Text("ГП п. 9", "РФ"),
+            Paper("13", "psg", ({"destination": (value,)},)).shipments()[0],
+            Profile({}),
+        )
+        .questions(Spot("13", "destination"))[0]
+    )
+    assert_that(
+        question.rule(),
+        equal_to("база свободно"),
+        "Asking does not ask with the rule chosen for the policy",
     )

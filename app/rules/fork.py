@@ -43,6 +43,24 @@ class Mixed:
 
 
 @final
+class Required:
+    """Condition of a requirement: it holds when a demand holds and no waiver lifts it, or
+    when an order holds whatever the demand and the waiver say."""
+
+    __slots__ = ("_demand", "_order", "_waiver")
+
+    def __init__(self, demand: Condition, waiver: Condition, order: Condition) -> None:
+        self._demand: Final = demand
+        self._waiver: Final = waiver
+        self._order: Final = order
+
+    def holds(self, shipment: Shipment, policy: Policy) -> bool:
+        return self._order.holds(shipment, policy) or (
+            self._demand.holds(shipment, policy) and not self._waiver.holds(shipment, policy)
+        )
+
+
+@final
 class Fork:
     """Probe that runs one probe when the condition holds and the other one when it does not."""
 
