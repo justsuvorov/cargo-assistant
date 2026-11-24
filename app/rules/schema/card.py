@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
-from functools import reduce
 from decimal import Decimal
+from functools import reduce
 from pathlib import Path
 from string import Formatter
 from typing import Literal
@@ -315,12 +315,16 @@ class Spec(BaseModel):
 
     def _blank(self, status: str) -> Probe:
         return reduce(
-            lambda inner, excuse: Excused(
-                excuse.clause, _STATUSES[excuse.status], excuse.outcome, inner
-            ),
+            self._excused,
             reversed(tuple(each for each in self.params.excuses if each.status != status)),
-            Constant(_STATUSES[status], "empty"),
+            self._empty(status),
         )
+
+    def _empty(self, status: str) -> Probe:
+        return Constant(_STATUSES[status], "empty")
+
+    def _excused(self, inner: Probe, excuse: Excuse) -> Probe:
+        return Excused(excuse.clause, _STATUSES[excuse.status], excuse.outcome, inner)
 
     def _condition(self, specs: Mapping[str, "Spec"]) -> Condition:
         if not self.params.when.endswith(_MIXED):

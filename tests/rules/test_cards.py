@@ -999,7 +999,7 @@ def test_destination_without_an_exact_address_requirement_is_not_sent_to_a_perso
             if question.place().field() == "destination"
         ),
         equal_to((False,)),
-        "Cards still sends a destination without an exact address to a person",
+        "Cards does not drop the review of a destination without an exact address",
     )
 
 
@@ -1107,7 +1107,9 @@ def test_empty_transport_matches_when_the_special_conditions_make_it_optional() 
             "",
             _special({"transport_optional": Text("Особые условия: письмо", "не указывать")}),
         ),
-        equal_to(("match", "transport.optional", "Вид транспорта не обязателен по особым условиям")),
+        equal_to(
+            ("match", "transport.optional", "Вид транспорта не обязателен по особым условиям")
+        ),
         "Cards does not match an empty transport that the special conditions make optional",
     )
 

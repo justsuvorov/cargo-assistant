@@ -104,7 +104,11 @@ def test_pack_words_each_field_by_its_own_card() -> None:
         tuple(
             Column(
                 key,
-                Emptied((), Constant(Match(), "empty"), Grounded("territory", Asking((), Plain("правило")))),
+                Emptied(
+                    (),
+                    Constant(Match(), "empty"),
+                    Grounded("territory", Asking((), Plain("правило"))),
+                ),
                 Comments({"match": f"пусто {key}"}),
             )
             for key in ("departure", "destination")

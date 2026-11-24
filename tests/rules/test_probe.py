@@ -59,7 +59,12 @@ def test_blank_word_gives_the_status_of_the_card() -> None:
 
 def test_missing_field_gives_the_status_of_the_card() -> None:
     assert_that(
-        _verdict(Emptied((), Constant(Review(), "empty"), Constant(Match(), "filled")), "beneficiary", (), Vacant("1"))
+        _verdict(
+            Emptied((), Constant(Review(), "empty"), Constant(Match(), "filled")),
+            "beneficiary",
+            (),
+            Vacant("1"),
+        )
         .status()
         .key(),
         equal_to("review"),
