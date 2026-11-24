@@ -6,7 +6,7 @@ from app.domain.place import Spot
 from app.domain.policy import Policy, Unbound, Vacant
 from app.domain.status import Match, Mismatch
 from app.rules.answers import Replies
-from app.rules.fork import Flag, Fork, Mixed
+from app.rules.fork import Flag, Fork, Mixed, Required
 from app.rules.modes import Modes
 from app.rules.probe import Constant
 from app.rules.wording import Comments
@@ -91,4 +91,25 @@ def test_fork_runs_the_other_probe_when_the_condition_fails() -> None:
         _code("авто", Vacant("1")),
         equal_to("transshipment.otherwise"),
         "Fork does not run the other probe when the condition fails",
+    )
+
+
+def test_requirement_holds_when_demanded_and_not_waived_or_when_ordered() -> None:
+    shipment = Paper("4", "vertical", ({},)).shipments()[0]
+    assert_that(
+        tuple(
+            Required(Flag("demand"), Flag("waiver"), Flag("order")).holds(
+                shipment, Profile({key: Text("ГП п. 9", "текст") for key in keys})
+            )
+            for keys in (
+                (),
+                ("demand",),
+                ("demand", "waiver"),
+                ("order",),
+                ("waiver", "order"),
+                ("waiver",),
+            )
+        ),
+        equal_to((False, True, False, True, True, False)),
+        "Required does not hold exactly when demanded and not waived or when ordered",
     )
