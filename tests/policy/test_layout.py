@@ -97,7 +97,9 @@ def test_takes_memos_of_the_client_from_any_depth_of_the_folder(tmp_path: Path) 
     _touch(tmp_path, "Памятка клиента.docx", "Декларации/май/ПАМЯТКА.txt", "Прочее/памятка.pdf")
     assert_that(
         _names(tmp_path, Layout(tmp_path).memos()),
-        contains_inanyorder("Памятка клиента.docx", "Декларации/май/ПАМЯТКА.txt", "Прочее/памятка.pdf"),
+        contains_inanyorder(
+            "Памятка клиента.docx", "Декларации/май/ПАМЯТКА.txt", "Прочее/памятка.pdf"
+        ),
         "Layout does not take the memos of the client at any depth in any letter case",
     )
 
@@ -107,7 +109,7 @@ def test_leaves_memos_of_the_folder_of_amendments_out(tmp_path: Path) -> None:
     assert_that(
         _names(tmp_path, Layout(tmp_path).memos()),
         empty(),
-        "Layout takes a memo that lies in the folder of amendments",
+        "Layout does not leave out a memo that lies in the folder of amendments",
     )
 
 
@@ -125,7 +127,7 @@ def test_leaves_memos_of_the_conditions_folder_to_the_conditions(tmp_path: Path)
     assert_that(
         _names(tmp_path, Layout(tmp_path).memos()),
         empty(),
-        "Layout takes a memo of the conditions folder twice",
+        "Layout does not leave a memo of the conditions folder to the conditions",
     )
 
 
@@ -134,5 +136,5 @@ def test_does_not_take_a_memo_for_a_policy_file(tmp_path: Path) -> None:
     assert_that(
         _names(tmp_path, Layout(tmp_path).policies()),
         contains_inanyorder("ГП.docx"),
-        "Layout takes a memo of the client for a policy file",
+        "Layout does not keep a memo of the client out of the policy files",
     )

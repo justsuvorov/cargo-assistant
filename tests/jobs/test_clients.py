@@ -96,7 +96,7 @@ def test_keeps_the_memo_of_the_folder_when_a_file_is_chosen(tmp_path: Path) -> N
     assert_that(
         Clients(folder, chosen).lines(),
         equal_to(((one, "новое.txt"), (two, "памятка.txt"))),
-        "Clients drops the memo of the folder when a conditions file is chosen apart",
+        "Clients does not keep the memo of the folder when a conditions file is chosen apart",
     )
 
 

@@ -46,9 +46,7 @@ class Layout:
             path
             for path in self._kept(self._root.iterdir())
             + tuple(
-                path
-                for folder in self._folders(_POLICY)
-                for path in self._kept(folder.rglob("*"))
+                path for folder in self._folders(_POLICY) for path in self._kept(folder.rglob("*"))
             )
             if not self._memo(path)
         )

@@ -74,7 +74,9 @@ def test_gives_each_line_with_the_file_it_comes_from(tmp_path: Path) -> None:
         Sourced((tmp_path / "a.txt", tmp_path / "Прочее" / "памятка.txt"), tmp_path)
         .survey()
         .items(),
-        contains_exactly(("Первое", "a.txt"), ("Второе", "a.txt"), ("Третье", "Прочее/памятка.txt")),
+        contains_exactly(
+            ("Первое", "a.txt"), ("Второе", "a.txt"), ("Третье", "Прочее/памятка.txt")
+        ),
         "Sourced does not give each non-blank line with the path of its file",
     )
 

@@ -141,7 +141,7 @@ def test_does_not_list_a_memo_of_the_client_as_a_declaration(tmp_path: Path) -> 
     assert_that(
         Inventory(tmp_path).declarations(),
         equal_to(("Декларации/508.xlsx",)),
-        "Inventory lists a memo of the client as a declaration",
+        "Inventory does not leave a memo of the client out of the declarations",
     )
 
 
