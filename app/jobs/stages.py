@@ -13,6 +13,7 @@ from app.domain.verdict import Verdict
 from app.jobs.binding import Binding, Ingesting
 from app.jobs.building import (
     Bench,
+    Construing,
     Converting,
     Extracting,
     Fetching,
@@ -49,6 +50,9 @@ from app.semantic import bench
 from app.semantic.brief import Brief, Prompt
 from app.storage.disk import Storage
 from app.storage.layout import Keys
+
+
+_UNSET = SharedFile(Path(""), ())
 
 
 @final
@@ -274,18 +278,27 @@ class Standard:
 
 @final
 class Building:
-    """Pipeline of a policy package: fetch, convert, read, extract with the model, save."""
+    """Pipeline of a policy package: fetch, convert, read, extract with the model, construe the
+    special conditions with the model, save; the shared file of special conditions is not
+    configured unless it is given."""
 
-    __slots__ = ("_bench", "_folio", "_journal", "_models", "_packages")
+    __slots__ = ("_bench", "_folio", "_journal", "_models", "_packages", "_shared")
 
     def __init__(
-        self, bench: Bench, folio: Folio, packages: Packages, models: Models, journal: Journal
+        self,
+        bench: Bench,
+        folio: Folio,
+        packages: Packages,
+        models: Models,
+        journal: Journal,
+        shared: SpecialConditions = _UNSET,
     ) -> None:
         self._bench: Final = bench
         self._folio: Final = folio
         self._packages: Final = packages
         self._models: Final = models
         self._journal: Final = journal
+        self._shared: Final = shared
 
     def stages(self, kind: str) -> tuple[Stage, ...]:
         if kind != "profile_build":
@@ -299,6 +312,9 @@ class Building:
             Converting(self._bench, folder, self._journal),
             Reading(folder, package, self._journal),
             Extracting(self._models, package, profile, prompt),
+            Construing(
+                self._models, self._packages, self._shared, (profile, prompt), self._journal
+            ),
             Saving(self._folio, self._packages, package, (profile, prompt), self._journal),
         )
 

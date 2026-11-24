@@ -3,7 +3,7 @@ import io
 import json
 import uuid
 import zipfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from docx import Document
@@ -17,13 +17,15 @@ from app.jobs.building import Workbench
 from app.jobs.database import Database
 from app.jobs.folios import Folios
 from app.jobs.logbook import Blank
-from app.jobs.models import Base, Policy, PolicyDocument
+from app.jobs.models import Base, Policy, PolicyDocument, Workspace
 from app.jobs.packages import Shelving
 from app.jobs.queue import Queue
 from app.jobs.stages import Building
 from app.jobs.worker import Shift
 from app.llm.fake import FakeModel
 from app.llm.model import Model
+from app.policy.conditions import Condition, Found, SharedFile, SpecialConditions
+from app.policy.outcome import Outcome, Result
 from app.storage.archive import Blob, Unzipped
 from app.storage.disk import DiskStorage
 from app.storage.tree import Tree
@@ -90,7 +92,35 @@ def package(number: str) -> tuple[Blob, ...]:
     )
 
 
-async def build(tmp_path: Path, files: tuple[Blob, ...], model: Model) -> tuple[Database, int, int]:
+class Rows:
+    """Shared file of special conditions that gives the given rows and remembers what it was
+    asked for."""
+
+    def __init__(self, rows: tuple[str, ...]) -> None:
+        self._rows = rows
+        self.asked: list[tuple[str, str]] = []
+
+    def find(self, number: str, insurant: str) -> Outcome[Condition]:
+        self.asked.append((number, insurant))
+        return Result(
+            tuple(
+                Found(row, f"общий файл у.xlsx, лист «ГП», строка {line}", prevails=False)
+                for line, row in enumerate(self._rows, 2)
+            ),
+            (),
+        )
+
+
+def provision(key: str, text: str, field: str, entries: list[str]) -> dict[str, object]:
+    return {"condition": 1, "key": key, "field": field, "text": text, "entries": entries}
+
+
+async def build(
+    tmp_path: Path,
+    files: tuple[Blob, ...],
+    model: Model,
+    lines: tuple[list[list[str] | str], SpecialConditions] = ([], SharedFile(Path(""), ())),
+) -> tuple[Database, int, int]:
     database = Database(f"sqlite+aiosqlite:///{tmp_path / 'b.db'}")
     async with database.session() as session:
         connection = await session.connection()
@@ -106,6 +136,11 @@ async def build(tmp_path: Path, files: tuple[Blob, ...], model: Model) -> tuple[
         session.add(policy)
         await session.flush()
         policy.job_id = await queue.add(session, "profile_build", {"policy_id": policy.id})
+        session.add(
+            Workspace(
+                owner="u", policy_id=policy.id, client_lines=lines[0], created_at=datetime.now()
+            )
+        )
         await session.commit()
     (tmp_path / ".env").write_text("WORKER_JOB_TIMEOUT=60\n", encoding="utf-8")
     pipelines = Building(
@@ -114,6 +149,7 @@ async def build(tmp_path: Path, files: tuple[Blob, ...], model: Model) -> tuple[
         shelving,
         Given(model, []),
         Silent(),
+        lines[1],
     )
     await Shift(
         queue, pipelines, EnvSettings(Environment(str(tmp_path / ".env"))), Silent(), Blank()
@@ -163,7 +199,7 @@ async def saves_the_prompt_version_with_the_draft(tmp_path: Path) -> str:
 def test_saves_the_prompt_version_with_the_draft(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(saves_the_prompt_version_with_the_draft(tmp_path), 60)),
-        equal_to("profile-2"),
+        equal_to("profile-3+conditions-1"),
         "Build job does not save the version of the extraction prompt with the draft",
     )
 
@@ -171,7 +207,7 @@ def test_saves_the_prompt_version_with_the_draft(tmp_path: Path) -> None:
 def test_times_every_stage_of_the_build(tmp_path: Path) -> None:
     assert_that(
         asyncio.run(asyncio.wait_for(times_every_stage_of_the_build(tmp_path), 60)),
-        equal_to(["convert", "extract", "fetch", "read", "save"]),
+        equal_to(["conditions", "convert", "extract", "fetch", "read", "save"]),
         "Build job does not time every stage",
     )
 
@@ -277,4 +313,130 @@ def test_unpacks_the_package_inside_the_home_folder_and_removes_it(tmp_path: Pat
         asyncio.run(asyncio.wait_for(works_inside_the_home_folder(tmp_path), 60)),
         equal_to((True, [])),
         "Build does not unpack the package inside the home folder or does not remove it",
+    )
+
+
+def answers(**more: str) -> dict[str, str]:
+    return {"profile.policy": json.dumps({"passages": []}), **more}
+
+
+async def construes_the_conditions_of_the_client(tmp_path: Path) -> tuple[tuple[str, ...], str]:
+    text = "В графе «Груз» допускается «в соответствии с п.5 ГП»."
+    model = FakeModel(
+        answers(
+            **{
+                "profile.conditions": json.dumps(
+                    {
+                        "provisions": [
+                            provision("accepted", text, "cargo", ["в соответствии с п.5 ГП"])
+                        ]
+                    },
+                    ensure_ascii=False,
+                )
+            }
+        )
+    )
+    database, policy, _ = await build(
+        tmp_path,
+        package("77")[:1],
+        model,
+        ([[text, "Прочее/Памятка.docx"]], SharedFile(Path(""), ())),
+    )
+    wording = (await Folios(database).latest(policy)).profile.clauses["accepted.cargo"][0]
+    await database.close()
+    return wording.entries, wording.source
+
+
+def test_construes_the_conditions_of_the_client_into_the_saved_profile(tmp_path: Path) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(construes_the_conditions_of_the_client(tmp_path), 60)),
+        equal_to(
+            (("в соответствии с п.5 ГП",), "Особые условия: файл клиента Прочее/Памятка.docx")
+        ),
+        "Build job does not construe the conditions of the client into the saved profile",
+    )
+
+
+async def counts_requests_with_conditions(tmp_path: Path) -> int:
+    model = FakeModel(
+        {
+            "profile.policy": json.dumps({"passages": []}),
+            "profile.amendment.1": json.dumps({"passages": []}),
+            "profile.conditions": json.dumps({"provisions": []}),
+        }
+    )
+    database, _, _ = await build(
+        tmp_path,
+        package("5"),
+        model,
+        ([["Первое", "a.txt"], ["Второе", "b.txt"]], Rows(("Третье", "Четвёртое"))),
+    )
+    await database.close()
+    return model.count()
+
+
+def test_asks_the_model_once_more_for_all_the_conditions(tmp_path: Path) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(counts_requests_with_conditions(tmp_path), 60)),
+        equal_to(3),
+        "Build job does not ask once per document and once for all the conditions",
+    )
+
+
+async def asks_the_shared_file_by_the_profile(tmp_path: Path) -> list[tuple[str, str]]:
+    number = uuid.uuid4().hex[:8]
+    rows = Rows(())
+    model = FakeModel(
+        {
+            "profile.policy": json.dumps(
+                {
+                    "passages": [
+                        passage("number", number, ["2025-10-20"]),
+                        passage("insurer", "Икс", []),
+                    ]
+                }
+            ),
+            "profile.amendment.1": json.dumps({"passages": []}),
+        }
+    )
+    database, _, _ = await build(tmp_path, package(number), model, ([], rows))
+    await database.close()
+    return [(asked == number and "x") or asked for asked, _ in rows.asked] + [
+        who for _, who in rows.asked
+    ]
+
+
+def test_looks_up_the_shared_file_by_the_number_and_the_insurer_of_the_profile(
+    tmp_path: Path,
+) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(asks_the_shared_file_by_the_profile(tmp_path), 60)),
+        equal_to(["x", "Икс"]),
+        "Build job does not look up the shared file by the number and the insurer of the profile",
+    )
+
+
+async def construes_junk(tmp_path: Path) -> tuple[str, tuple[str, ...]]:
+    model = FakeModel(answers(**{"profile.conditions": "не JSON"}))
+    database, policy, job = await build(
+        tmp_path, package("77")[:1], model, (["Условие"], SharedFile(Path(""), ()))
+    )
+    profile = (await Folios(database).latest(policy)).profile
+    status = (await Queue(database, Utc()).snapshot(job)).status
+    await database.close()
+    return status, tuple(problem for problem in profile.problems if "Особые" in problem)
+
+
+def test_saves_the_profile_with_a_problem_when_the_conditions_are_not_construed(
+    tmp_path: Path,
+) -> None:
+    assert_that(
+        asyncio.run(asyncio.wait_for(construes_junk(tmp_path), 60)),
+        equal_to(
+            (
+                "done",
+                ("Особые условия не разобраны: ответ модели дважды не прошёл проверку по схеме",),
+            )
+        ),
+        "Build job does not save the profile with a problem when the conditions are junk",
     )

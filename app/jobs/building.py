@@ -14,8 +14,10 @@ from app.jobs.packages import Packages
 from app.jobs.queue import Snapshot
 from app.llm.model import Model
 from app.policy.directory import Directory
+from app.policy.conditions import ClientFile, Joined, SpecialConditions
 from app.policy.extraction import Extraction
 from app.policy.package import Package
+from app.policy.provisions import Provisions
 from app.policy.schema.profile import Profile
 from app.storage.disk import Storage
 
@@ -213,6 +215,51 @@ class Extracting:
         extraction = Extraction(self._package.get(), model)
         self._profile.put(await asyncio.to_thread(extraction.profile))
         self._prompt.put(extraction.version())
+
+
+@final
+class Construing:
+    """Stage where the model construes the special conditions of the policy into clauses of the
+    profile, by one request for all of them and by none when there are none: the conditions and
+    memos of the client kept with the session and the rows of the shared file found by the number
+    and the insurer of the profile."""
+
+    __slots__ = ("_journal", "_models", "_packages", "_profile", "_prompt", "_shared")
+
+    def __init__(
+        self,
+        models: Models,
+        packages: Packages,
+        shared: SpecialConditions,
+        draft: tuple[Cell[Profile], Cell[str]],
+        journal: Journal,
+    ) -> None:
+        self._models: Final = models
+        self._packages: Final = packages
+        self._shared: Final = shared
+        self._profile: Final = draft[0]
+        self._prompt: Final = draft[1]
+        self._journal: Final = journal
+
+    def name(self) -> str:
+        return "conditions"
+
+    async def run(self, job: Snapshot) -> None:
+        client = await self._packages.client(int(str(job.payload["policy_id"])))
+        draft = self._profile.get()
+        found = await asyncio.to_thread(
+            Joined((ClientFile(client), self._shared)).find, draft.number, draft.insurer
+        )
+        provisions = Provisions(draft, found, self._models.model(job.id))
+        built = await asyncio.to_thread(provisions.profile)
+        self._profile.put(built)
+        self._prompt.put(f"{self._prompt.get()}+{provisions.version()}")
+        self._journal.info(
+            f"Особые условия: найдено {len(found.items())}, "
+            f"пунктов профиля добавлено {len(built.clauses) - len(draft.clauses)}",
+            job.id,
+            0,
+        )
 
 
 @final
