@@ -396,10 +396,15 @@ async def asks_the_shared_file_by_the_profile(tmp_path: Path) -> list[tuple[str,
                     ]
                 }
             ),
-            "profile.amendment.1": json.dumps({"passages": []}),
         }
     )
-    database, _, _ = await build(tmp_path, package(number), model, ([], rows))
+    files = (
+        Blob(
+            "Пакет/полис.docx",
+            docx(f"Генеральный полис № {number} страхования грузов", "Страхователь: Икс"),
+        ),
+    )
+    database, _, _ = await build(tmp_path, files, model, ([], rows))
     await database.close()
     return [(asked == number and "x") or asked for asked, _ in rows.asked] + [
         who for _, who in rows.asked
