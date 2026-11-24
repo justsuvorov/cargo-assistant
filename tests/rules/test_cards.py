@@ -988,8 +988,9 @@ def test_code_decides_that_the_route_needs_an_exact_address_by_the_profile() -> 
 def test_destination_without_an_exact_address_requirement_is_not_sent_to_a_person() -> None:
     oracle = Oracle(Match())
     paper = Paper("28", "psg", (_row("Бумага", "Авто", ""),))
+    policy = _special({})
     for card in Cards(_folder(), oracle).cards("psg"):
-        card.verdicts(paper, _special({}))
+        card.verdicts(paper, policy)
     assert_that(
         tuple(
             "без точного адреса" in question.rule() or "D-38" in question.rule()
@@ -1059,7 +1060,9 @@ def test_values_accepted_by_special_conditions_match_without_the_model() -> None
 
 def _empty(field: str, transport: str, policy: Policy) -> tuple[str, str, str]:
     row = {**_row("Бумага", transport, ""), field: ()}
-    card = next(card for card in Cards(_folder(), Mute()).cards("psg") if card.field() == field)
+    card = next(
+        card for card in Cards(_folder(), Oracle(Match())).cards("psg") if card.field() == field
+    )
     verdict = card.verdicts(Paper("31", "psg", (row,)), policy)[0]
     return (verdict.status().key(), verdict.reason().code(), verdict.remark().comment())
 
@@ -1125,7 +1128,7 @@ def _keys(field: str, transport: str) -> tuple[str, ...]:
     listening = Listening()
     card = next(card for card in Cards(_folder(), Mute()).cards("psg") if card.field() == field)
     card.verdicts(Paper("32", "psg", (_row("Бумага", transport, ""),)), listening)
-    return tuple(listening.keys)
+    return tuple(dict.fromkeys(key for key in listening.keys if field in key))
 
 
 def test_special_conditions_are_asked_only_when_they_can_change_the_status() -> None:

@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from functools import reduce
 from decimal import Decimal
 from pathlib import Path
 from string import Formatter
@@ -17,7 +18,7 @@ from app.rules.ceiling import Ceiling
 from app.rules.errors import CardError
 from app.rules.exact import Exact
 from app.rules.filled import Parts, Party
-from app.rules.fork import Condition, Flag, Fork, Mixed
+from app.rules.fork import Condition, Flag, Fork, Mixed, Required
 from app.rules.fuzzy import Fuzzy
 from app.rules.modes import Conveyance, Modes
 from app.rules.pack import Column, Lane, Share
@@ -27,13 +28,14 @@ from app.rules.probe import (
     Constant,
     Doubted,
     Emptied,
+    Excused,
     Grounded,
     Marked,
     Measure,
     Probe,
 )
 from app.rules.rows import Check
-from app.rules.semantic import Asking
+from app.rules.semantic import Asking, Chosen, Plain, Rule
 from app.rules.window import Ordered, Window
 from app.rules.wording import PLACEHOLDERS, Comments
 
@@ -67,6 +69,31 @@ class Form(BaseModel):
     title: str
 
 
+class Excuse(BaseModel):
+    """Clause of the special conditions that gives an empty field another status, with the
+    outcome name for its reason code and comment."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    clause: str
+    status: _Status
+    outcome: str
+
+
+class Precision(BaseModel):
+    """Part of a semantic rule that depends on a requirement of the profile: the clause that
+    demands it, the clause that waives the demand, the clause that orders it regardless, and
+    the texts added to the rule when the requirement holds and when it does not."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    demand: str = ""
+    waiver: str = ""
+    order: str = ""
+    strict: str = ""
+    loose: str = ""
+
+
 class Params(BaseModel):
     """Parameters of the check types; each check reads only its own ones."""
 
@@ -96,6 +123,8 @@ class Params(BaseModel):
     premium_foreign: _Status = "review"
     premium_slack: Decimal = Decimal("0.01")
     premium_words: tuple[str, ...] = ()
+    excuses: tuple[Excuse, ...] = ()
+    precision: Precision = Precision()
 
 
 class Spec(BaseModel):
@@ -183,6 +212,28 @@ class Spec(BaseModel):
                 and "semantic" not in {self.check, self.params.then, self.params.otherwise},
             ),
             (
+                "precision бывает только у карточки со смысловой проверкой",
+                bool(self.params.precision.strict or self.params.precision.loose)
+                and "semantic" not in {self.check, self.params.then, self.params.otherwise},
+            ),
+            (
+                "precision требует demand, waiver, order и strict",
+                bool(self.params.precision.strict or self.params.precision.loose)
+                and not all(
+                    (
+                        self.params.precision.demand,
+                        self.params.precision.waiver,
+                        self.params.precision.order,
+                        self.params.precision.strict,
+                    )
+                ),
+            ),
+            (
+                "excuses требуют шаблоны comments для исходов "
+                f"{sorted({each.outcome for each in self.params.excuses} - set(self.comments))}",
+                bool({each.outcome for each in self.params.excuses} - set(self.comments)),
+            ),
+            (
                 "shape party требует legal_forms",
                 self.params.shape == "party" and not self.params.legal_forms,
             ),
@@ -248,19 +299,28 @@ class Spec(BaseModel):
             )
         return Emptied(
             self.params.blank_words,
-            _STATUSES[self.if_empty],
+            self._blank(self.if_empty),
             Accepted(self.field, self._core(self.check)),
         )
 
     def _forked(self, probe: Probe) -> Probe:
         if self.params.then_if_empty:
             return probe
-        return Emptied(self.params.blank_words, _STATUSES[self.if_empty], probe)
+        return Emptied(self.params.blank_words, self._blank(self.if_empty), probe)
 
     def _branch(self, name: str, empty: str, label: str) -> Probe:
         if name in _STATUSES:
             return Constant(_STATUSES[name], label)
-        return Emptied(self.params.blank_words, _STATUSES[empty], self._core(name))
+        return Emptied(self.params.blank_words, self._blank(empty), self._core(name))
+
+    def _blank(self, status: str) -> Probe:
+        return reduce(
+            lambda inner, excuse: Excused(
+                excuse.clause, _STATUSES[excuse.status], excuse.outcome, inner
+            ),
+            reversed(tuple(each for each in self.params.excuses if each.status != status)),
+            Constant(_STATUSES[status], "empty"),
+        )
 
     def _condition(self, specs: Mapping[str, "Spec"]) -> Condition:
         if not self.params.when.endswith(_MIXED):
@@ -288,7 +348,7 @@ class Spec(BaseModel):
                 Conveyance(Modes(params.modes)) if params.modes else Fuzzy(params.synonyms)
             ),
             "semantic": lambda: self._grounded(
-                Asking((params.exclusions,) if params.exclusions else (), self.rule)
+                Asking((params.exclusions,) if params.exclusions else (), self._rule())
             ),
             "filled": lambda: Parts(params.parts, self._filled()),
         }
@@ -316,6 +376,17 @@ class Spec(BaseModel):
                 Constant(Match(), "filled"),
             )
         return Constant(Match(), "filled")
+
+    def _rule(self) -> Rule:
+        precision = self.params.precision
+        if not precision.strict:
+            return Plain(self.rule)
+        return Chosen(
+            Required(Flag(precision.demand), Flag(precision.waiver), Flag(precision.order)),
+            self.rule,
+            precision.strict,
+            precision.loose,
+        )
 
     def _grounded(self, measure: Measure) -> Probe:
         grounded = Grounded(self.clause, measure)

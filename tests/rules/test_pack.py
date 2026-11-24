@@ -5,8 +5,8 @@ from hamcrest import assert_that, equal_to
 
 from app.domain.status import Match
 from app.rules.pack import Column, Gathered, Share
-from app.rules.probe import Emptied, Grounded
-from app.rules.semantic import Asking
+from app.rules.probe import Constant, Emptied, Grounded
+from app.rules.semantic import Asking, Plain
 from app.rules.wording import Comments
 from tests.rules.fakes import Oracle, Paper, Profile, Text
 
@@ -16,7 +16,7 @@ def _pack(oracle: Oracle, rule: str = "") -> Gathered:
         tuple(
             Column(
                 key,
-                Grounded("territory", Asking((), rule or f"правило {key}")),
+                Grounded("territory", Asking((), Plain(rule or f"правило {key}"))),
                 Comments({}),
             )
             for key in ("departure", "destination")
@@ -104,7 +104,7 @@ def test_pack_words_each_field_by_its_own_card() -> None:
         tuple(
             Column(
                 key,
-                Emptied((), Match(), Grounded("territory", Asking((), "правило"))),
+                Emptied((), Constant(Match(), "empty"), Grounded("territory", Asking((), Plain("правило")))),
                 Comments({"match": f"пусто {key}"}),
             )
             for key in ("departure", "destination")
