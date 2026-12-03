@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Final, Protocol, final
 
@@ -26,7 +26,9 @@ class Figure:
 
 @final
 class Day:
-    """Calendar day given in ISO form and rendered as DD.MM.YYYY, the form of declarations."""
+    """Calendar day given in ISO form and rendered as DD.MM.YYYY, the form of declarations; a
+    cell formatted as a date that holds only a time of day, as the hour lists on the reference
+    sheets of an ITF book do, is rendered as HH:MM."""
 
     __slots__ = ("_iso",)
 
@@ -34,7 +36,10 @@ class Day:
         self._iso: Final = iso
 
     def text(self) -> str:
-        return datetime.fromisoformat(self._iso).strftime("%d.%m.%Y")
+        try:
+            return datetime.fromisoformat(self._iso).strftime("%d.%m.%Y")
+        except ValueError:
+            return time.fromisoformat(self._iso).strftime("%H:%M")
 
 
 @final
