@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from functools import singledispatchmethod
 from pathlib import Path
 from typing import Final, Protocol, final
 
@@ -8,7 +9,7 @@ from docx.document import Document as Opened
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import parse_xml
 from docx.oxml.xmlchemy import BaseOxmlElement
-from docx.table import _Cell
+from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
 from app.ingest.book import Cell, Page, Series, Sheet, Written
@@ -210,7 +211,7 @@ class Counting:
 
 @final
 class Docx:
-    """Book read from a docx file as one sheet: paragraphs first, then the rows of each table.
+    """Book read from a docx file as one sheet: paragraphs and table rows in document order.
 
     A paragraph of a numbered list begins with the number that Word shows for it, for example
     "6.1.", because Word keeps that number out of the text of the paragraph.
@@ -222,12 +223,11 @@ class Docx:
         self._path: Final = path
 
     def sheets(self) -> tuple[Sheet, ...]:
-        # @todo #2:30min Читать абзацы и таблицы docx в порядке документа, а не по группам
         document = Document(str(self._path))
         labels = Counting(document.element.body, self._numbering(document), document.styles.element)
         rows = tuple(
-            (Written(0, self._text(paragraph, labels)),) for paragraph in document.paragraphs
-        ) + tuple(self._row(row.cells, labels) for table in document.tables for row in table.rows)
+            row for block in document.iter_inner_content() for row in self._rows(block, labels)
+        )
         return (
             Page(
                 "document",
@@ -244,6 +244,14 @@ class Docx:
             )
             else parse_xml(f'<w:numbering xmlns:w="{_WORD}"/>')
         )
+
+    @singledispatchmethod
+    def _rows(self, block: Paragraph, labels: Labels) -> tuple[tuple[Cell, ...], ...]:
+        return ((Written(0, self._text(block, labels)),),)
+
+    @_rows.register
+    def _table(self, block: Table, labels: Labels) -> tuple[tuple[Cell, ...], ...]:
+        return tuple(self._row(row.cells, labels) for row in block.rows)
 
     def _text(self, paragraph: Paragraph, labels: Labels) -> str:
         label = labels.of(paragraph)

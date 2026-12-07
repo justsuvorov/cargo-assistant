@@ -9,6 +9,23 @@ from app.policy.papers import Opened
 
 
 @final
+class Unopened:
+    """File of a package that was not read into text, named as it lies in the policy folder."""
+
+    __slots__ = ("_reason", "_reference")
+
+    def __init__(self, reference: str, reason: str) -> None:
+        self._reference: Final = reference
+        self._reason: Final = reason
+
+    def reference(self) -> str:
+        return self._reference
+
+    def reason(self) -> str:
+        return self._reason
+
+
+@final
 class Opening:
     """Step that reads one file into a paper, or names the file in problems.
 

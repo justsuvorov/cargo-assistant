@@ -141,3 +141,14 @@ def test_names_draft_and_keeps_signed_amendments(tmp_path: Path) -> None:
         equal_to(([1], 1)),
         "Amendments do not exclude a draft and name it in problems",
     )
+
+
+def test_gives_a_file_that_cannot_be_read_as_unread(tmp_path: Path) -> None:
+    _agreement(tmp_path / "ДС" / "ДС 1.docx", 1)
+    (tmp_path / "ДС" / "ДС 2.docx").write_bytes(b"not a document")
+    outcome = _survey(tmp_path, "ДС/ДС 1.docx", "ДС/ДС 2.docx").survey()
+    assert_that(
+        [lost.reference() for lost in outcome.unread()],
+        contains_exactly("ДС/ДС 2.docx"),
+        "Amendments do not give a file that cannot be read as unread",
+    )

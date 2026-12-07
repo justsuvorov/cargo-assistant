@@ -201,7 +201,7 @@ def test_counts_table_cell_paragraph_before_the_paragraph_after_the_table(
     document.save(str(tmp_path / "a.docx"))
     assert_that(
         _texts(tmp_path / "a.docx"),
-        contains_exactly("1. a", "3. c", "2. b"),
+        contains_exactly("1. a", "2. b", "3. c"),
         "Docx does not count the paragraphs of a document in the order of the document",
     )
 
@@ -281,4 +281,18 @@ def test_keeps_text_of_paragraph_without_list_unchanged(tmp_path: Path) -> None:
         _texts(tmp_path / "a.docx")[0],
         equal_to(word),
         "Docx changes the text of a paragraph that is not in a list",
+    )
+
+
+def test_reads_paragraphs_and_tables_in_the_order_of_the_document(tmp_path: Path) -> None:
+    first, middle, last = _word(), _word(), _word()
+    document = Document()
+    document.add_paragraph(first)
+    document.add_table(rows=1, cols=1).cell(0, 0).text = middle
+    document.add_paragraph(last)
+    document.save(str(tmp_path / "a.docx"))
+    assert_that(
+        _texts(tmp_path / "a.docx"),
+        contains_exactly(first, middle, last),
+        "Docx does not read a table between two paragraphs in its place",
     )

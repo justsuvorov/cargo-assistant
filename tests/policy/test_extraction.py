@@ -27,7 +27,7 @@ from app.llm.provider import Cut, Reply
 from app.llm.schema.shape import Shape
 from app.policy.approved import Approved
 from app.policy.extraction import Extraction
-from app.policy.package import Amendment, Paper
+from app.policy.package import Amendment, Lost, Paper
 from app.policy.schema.profile import Sum
 from tests.llm.stub import Scripted
 
@@ -96,6 +96,9 @@ class Bundle:
 
     def problems(self) -> tuple[str, ...]:
         return self._rest.get("problems", ())
+
+    def unread(self) -> tuple[Lost, ...]:
+        return ()
 
 
 class Clipped:
