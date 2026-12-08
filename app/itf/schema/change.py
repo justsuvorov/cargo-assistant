@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 
 class Change(BaseModel):
-    """Change of one point of the general policy that the model found in an amendment.
+    """Change of one point of the general policy that code or the model found in an amendment.
 
     The point is the number of the point of the policy, not of the amendment itself. A new
     wording or a new point carries its whole new text verbatim, an exclusion carries the

@@ -8,6 +8,7 @@ from app.domain.errors import UnreadableError
 from app.domain.field import Blank, Field
 from app.itf.revisions import Asked, Checked, Cited, Findings, Stamp, Unread
 from app.itf.sections import Outline, Sections
+from app.itf.typical import Typical
 from app.llm.errors import TruncatedError
 from app.llm.model import Model
 from app.policy.extraction_text import Original
@@ -114,8 +115,9 @@ class Stated:
 
 @final
 class Revising:
-    """Reading of a package on a day: code splits the general policy into points, the model finds
-    the changes of the amendments in force, one request per pack of amendments whose texts
+    """Reading of a package on a day: code splits the general policy into points and reads the
+    amendments in force that give new wordings in the typical form, the model finds the changes
+    of the other amendments in force, one request per pack of amendments whose texts
     together fit the given number of characters, and code checks them against the text of each
     amendment, so the number of requests grows with the length of the amendments, not with their
     number. A pack whose answer is cut at the limit of tokens is asked again in two halves, down to
@@ -161,10 +163,13 @@ class Revising:
     def _revisions(
         self, amendments: tuple[Amendment, ...], points: tuple[str, ...]
     ) -> tuple[tuple[Amendment, Findings], ...]:
+        read, waiting = self._parsed(amendments)
+        parsed = list(read)
+        for pack in self._packs(waiting):
+            parsed.extend(self._asked(pack, points))
         revised: list[tuple[Amendment, Findings]] = []
-        for pack in self._packs(amendments):
-            for amendment, findings in self._asked(pack, points):
-                revised.append((amendment, self._revised(amendment, findings)))
+        for amendment, findings in parsed:
+            revised.append((amendment, self._revised(amendment, findings)))
         return tuple(revised)
 
     def _wordings(
@@ -192,6 +197,19 @@ class Revising:
             doubts.extend((point, reason) for point in points)
         doubts.extend(found)
         return tuple(doubts)
+
+    def _parsed(
+        self, amendments: tuple[Amendment, ...]
+    ) -> tuple[tuple[tuple[Amendment, Findings], ...], tuple[Amendment, ...]]:
+        read: list[tuple[Amendment, Findings]] = []
+        waiting: list[Amendment] = []
+        for amendment in amendments:
+            typical = Typical(amendment.text())
+            if typical.covers():
+                read.append((amendment, typical))
+            else:
+                waiting.append(amendment)
+        return tuple(read), tuple(waiting)
 
     def _packs(self, amendments: tuple[Amendment, ...]) -> tuple[tuple[Amendment, ...], ...]:
         packs: list[tuple[Amendment, ...]] = []
