@@ -111,8 +111,12 @@ def test_gives_the_standing_wordings_one_by_one() -> None:
 def test_takes_the_later_amendment_over_the_earlier_one() -> None:
     terms = Revising(
         _package(
-            _agreement(5, "Пункт 14 изложить: 14. Пятое", date(2025, 6, 1)),
-            _agreement(6, "Пункт 14 изложить: 14. Шестое", date(2025, 6, 2)),
+            _agreement(
+                5, "Пункт 14 Полиса принять в следующей редакции:\n«14. Пятое»", date(2025, 6, 1)
+            ),
+            _agreement(
+                6, "Пункт 14 Полиса принять в следующей редакции:\n«14. Шестое»", date(2025, 6, 2)
+            ),
         ),
         FakeModel(
             {
@@ -211,7 +215,13 @@ def test_refuses_every_point_when_an_unread_amendment_names_none() -> None:
 
 def test_refuses_two_different_wordings_of_one_point_from_one_amendment() -> None:
     terms = Revising(
-        _package(_agreement(5, "Пункт 14 изложить: 14. Одно. Пункт 14 изложить: 14. Другое")),
+        _package(
+            _agreement(
+                5,
+                "Пункт 14 Полиса принять в следующей редакции:\n«14. Одно»\n"
+                "Пункт 14 Полиса принять в следующей редакции:\n«14. Другое»",
+            )
+        ),
         FakeModel(
             {
                 "itf.amendment.5": _answer(
@@ -238,6 +248,31 @@ def test_gives_an_excluded_point_an_empty_text_with_its_source() -> None:
         (terms.clause("14").text(), terms.clause("14").reference()),
         equal_to(("", "ДС 5 п. 14")),
         "Terms do not give an excluded point an empty text",
+    )
+
+
+def test_adds_a_subpoint_that_an_amendment_supplements_a_point_with() -> None:
+    terms = Revising(
+        _package(
+            _agreement(
+                5,
+                "1.1. Дополнить пункт 13 (Условия) Полиса подпунктом 13.3. и принять его в "
+                "следующей редакции:\n«По истечении указанного срока Полис продлевается.»",
+            )
+        ),
+        FakeModel(
+            {
+                "itf.amendment.5": _answer(
+                    ("13.3", "wording", "По истечении указанного срока Полис продлевается.")
+                )
+            }
+        ),
+        date(2025, 7, 1),
+    ).terms()
+    assert_that(
+        tuple(wording.source for wording in terms.standing("13")),
+        equal_to(("ГП п. 13", "ГП п. 13.1", "ГП п. 13.2", "ДС 5 п. 13.3")),
+        "Terms do not add a subpoint that an amendment supplements a point with",
     )
 
 

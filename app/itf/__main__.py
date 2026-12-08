@@ -10,6 +10,7 @@ from typing import TextIO
 from app.core.journal import LogJournal
 from app.core.schema.environment import Environment
 from app.domain.errors import UnreadableError
+from app.domain.status import Review
 from app.ingest.xlsx import Xlsx
 from app.itf.correspondence import Correspondence
 from app.itf.errors import CardError
@@ -53,7 +54,7 @@ def _point(read: Terms, point: str) -> dict[str, object]:
         clause = read.clause(point)
         superseded = read.superseded(point)
     except UnreadableError as error:
-        return {"point": point, "state": "выбрать нельзя", "reason": str(error)}
+        return {"point": point, "state": Review().text(), "text": "", "reason": str(error)}
     return {
         "point": point,
         "state": "есть" if clause.text() else "нет",

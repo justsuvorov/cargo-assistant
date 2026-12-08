@@ -69,7 +69,8 @@ def test_prints_each_point_of_the_policy_with_its_state_and_the_problems(tmp_pat
                     },
                     {
                         "point": "2",
-                        "state": "выбрать нельзя",
+                        "state": "требует проверки",
+                        "text": "",
                         "reason": "ГП.docx: номер пункта 2 повторяется, пункт 2 читает специалист",
                     },
                     {

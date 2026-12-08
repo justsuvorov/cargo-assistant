@@ -1,4 +1,5 @@
 import re
+from itertools import pairwise
 from typing import Final, Protocol, final
 
 from app.itf.schema.change import Change, Changes
@@ -30,6 +31,8 @@ _EXCLUSION: Final = re.compile(r"исключ|утрачива|утратил", 
 _DENIAL: Final = re.compile(r"\b(?:не|нет|нельзя)\b|запрещ|недопуст", re.IGNORECASE)
 _SENTENCE: Final = re.compile(r"(?<=[.!?;])(?<!п\.)(?<!\d\.)\s+|\n", re.IGNORECASE)
 _NUMBER: Final = re.compile(r"\d+(?:\.\d+)*")
+_OPENING: Final = re.compile(r"^((?:[^\n«]*:)?)[^\S\n]*«", re.MULTILINE)
+_MARK: Final = re.compile(r"[«»]")
 
 
 class Findings(Protocol):
@@ -186,29 +189,36 @@ class Cited:
 @final
 class Checked:
     """Findings without a change that the text of the amendment does not ground: a new wording
-    stands in it verbatim, an exclusion is a quote that names the point and excludes it, from a
-    sentence that holds no number but the point and no denial or ban, so that a date, a sum or
-    the number of an item of the amendment beside the point also leaves it to a person.
-    Anything less certain about an exclusion goes to a person, as do a change thrown out and a
+    is the whole of a «…» quotation that opens a line or follows the colon of its directive,
+    and ends at its closing mark or at the directive of the next quotation; the directive, on
+    the same line or the line above, names this point alone or ends with it a chain of a point
+    and its subpoint, as when a point is supplemented with a subpoint; a subpoint of that
+    point is also the part of the quotation from the line its number opens to the line of the
+    next subpoint. An exclusion is a quote that names the point and excludes it, from a
+    sentence that holds no number but the point and no denial or ban, so
+    that a date, a sum or the number of an item of the amendment beside the point also leaves
+    it to a person. Anything less certain goes to a person, as do a change thrown out and a
     change of some words inside a point, since the old wording may no longer hold."""
 
-    __slots__ = ("_findings", "_label", "_text")
+    __slots__ = ("_findings", "_label", "_quotations", "_text")
 
     def __init__(self, findings: Findings, text: str, label: str) -> None:
         self._findings: Final = findings
         self._text: Final = text
         self._label: Final = label
+        self._quotations: Final = self._quoted()
 
     def changes(self) -> tuple[Change, ...]:
-        return tuple(change for change in self._findings.changes() if self._grounded(change))
+        return tuple(change for change in self._findings.changes() if not self._faults(change))
 
     def problems(self) -> tuple[str, ...]:
         return (
             *self._findings.problems(),
             *(
-                self._reason(change)
+                fault
                 for change in self._findings.changes()
-                if change.action != "partial" and not self._grounded(change)
+                if change.action != "partial"
+                for fault in self._faults(change)
             ),
         )
 
@@ -216,44 +226,123 @@ class Checked:
         return (
             *self._findings.doubts(),
             *(
-                (change.point.split(".")[0], self._doubt(change))
+                (
+                    change.point.split(".")[0],
+                    fault if change.action == "partial" else self._doubt(change),
+                )
                 for change in self._findings.changes()
-                if not self._grounded(change)
+                for fault in self._faults(change)[:1]
             ),
         )
 
-    def _grounded(self, change: Change) -> bool:
+    def _faults(self, change: Change) -> tuple[str, ...]:
         if change.action == "wording":
-            return Original(self._text).quotes(change.text)
+            return self._misplaced(change)
+        if change.action == "exclusion":
+            return self._unconfirmed(change)
         return (
-            change.action == "exclusion"
-            and Original(change.text).names(change.point)
-            and bool(_EXCLUSION.search(change.text))
+            f"{self._label} меняет часть пункта {change.point}, редакцию пункта собирает "
+            "специалист",
+        )
+
+    def _misplaced(self, change: Change) -> tuple[str, ...]:
+        if not Original(self._text).quotes(change.text):
+            return self._lost(change)
+        if any(
+            Original(wording).quotes(change.text) and Original(change.text).quotes(wording)
+            for wording in self._wordings(change.point)
+        ):
+            return ()
+        return (
+            f"{self._label}: текст новой редакции пункта {change.point} есть в документе, но не "
+            "подтверждает редакцию этого пункта, правка отброшена",
+        )
+
+    def _wordings(self, point: str) -> tuple[str, ...]:
+        return tuple(self._part(point, target, quotation) for target, quotation in self._quotations)
+
+    def _quoted(self) -> tuple[tuple[str, str], ...]:
+        quotations = []
+        position = 0
+        while opening := _OPENING.search(self._text, position):
+            position = self._closing(opening.end())
+            quotations.append((self._target(opening), self._text[opening.end() : position]))
+        return tuple(quotations)
+
+    def _closing(self, start: int) -> int:
+        depth = 1
+        boundary = self._next(start)
+        for mark in _MARK.finditer(self._text, start, boundary):
+            depth += 1 if mark.group() == "«" else -1
+            if not depth:
+                return mark.start()
+        return boundary
+
+    def _next(self, start: int) -> int:
+        opening = _OPENING.search(self._text, start)
+        if not opening:
+            return len(self._text)
+        if opening.group(1):
+            return opening.start()
+        return max(start, self._text[: opening.start()].rstrip().rfind("\n") + 1)
+
+    def _target(self, opening: re.Match[str]) -> str:
+        directive = self._directive(opening)
+        named: tuple[str, ...] = tuple(
+            dict.fromkeys(
+                number for number in _NUMBER.findall(directive) if Original(directive).names(number)
+            )
+        )
+        if named and all(later.startswith(f"{earlier}.") for earlier, later in pairwise(named)):
+            return named[-1]
+        return ""
+
+    def _directive(self, opening: re.Match[str]) -> str:
+        if re.search(r"\w", opening.group(1)):
+            return opening.group(1)
+        return next(
+            (line for line in reversed(self._text[: opening.start()].splitlines()) if line.strip()),
+            "",
+        )
+
+    def _part(self, point: str, target: str, quotation: str) -> str:
+        if point == target:
+            return quotation
+        if not point.startswith(f"{target}."):
+            return ""
+        part = re.search(
+            rf"^[^\S\n]*{re.escape(point)}\.?\s.*?(?=^[^\S\n]*{re.escape(target)}\.\d|\Z)",
+            quotation,
+            re.MULTILINE | re.DOTALL,
+        )
+        return part.group() if part else ""
+
+    def _lost(self, change: Change) -> tuple[str, ...]:
+        return (
+            f"{self._label}: текст изменения пункта {change.point} не найден в документе, "
+            "правка отброшена",
+        )
+
+    def _unconfirmed(self, change: Change) -> tuple[str, ...]:
+        if not Original(self._text).quotes(change.text):
+            return self._lost(change)
+        if (
+            Original(change.text).names(change.point)
+            and _EXCLUSION.search(change.text)
             and any(
                 not _DENIAL.search(sentence)
                 and all(number == change.point for number in _NUMBER.findall(sentence))
                 for sentence in _SENTENCE.split(self._text)
                 if Original(sentence).quotes(change.text)
             )
-        )
-
-    def _reason(self, change: Change) -> str:
-        if change.action == "exclusion" and Original(self._text).quotes(change.text):
-            return (
-                f"{self._label}: цитата исключения пункта {change.point} есть в документе, но "
-                "не подтверждает исключение, правка отброшена"
-            )
+        ):
+            return ()
         return (
-            f"{self._label}: текст изменения пункта {change.point} не найден в документе, "
-            "правка отброшена"
+            f"{self._label}: цитата исключения пункта {change.point} есть в документе, но не "
+            "подтверждает исключение, правка отброшена",
         )
 
     def _doubt(self, change: Change) -> str:
-        if change.action == "partial":
-            return (
-                f"{self._label} меняет часть пункта {change.point}, редакцию пункта собирает "
-                "специалист"
-            )
         return (
             f"{self._label}: изменение пункта {change.point} отброшено, прежняя редакция может "
             "не действовать, пункт читает специалист"
