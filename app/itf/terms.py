@@ -7,9 +7,10 @@ from app.domain.clause import Clause
 from app.domain.errors import UnreadableError
 from app.domain.field import Blank, Field
 from app.itf.revisions import Asked, Checked, Cited, Findings, Stamp, Unread
-from app.itf.sections import Sections
+from app.itf.sections import Outline, Sections
 from app.llm.errors import TruncatedError
 from app.llm.model import Model
+from app.policy.extraction_text import Original
 from app.policy.package import Amendment, Package
 from app.policy.schema.profile import Wording
 from app.policy.wording import Editions
@@ -141,55 +142,56 @@ class Revising:
         active = tuple(
             amendment for amendment in self._package.amendments() if not self._idle(amendment)
         )
-        revised = tuple(
-            (amendment, self._revised(amendment, findings))
-            for pack in self._packs(active)
-            for amendment, findings in self._asked(pack, points)
-        )
-        wordings: defaultdict[str, tuple[Wording, ...]] = defaultdict(tuple)
-        for point, wording in (
-            *outline.wordings(),
-            *(
-                pair
-                for amendment, findings in revised
-                for pair in Stamp(amendment).wordings(findings.changes())
-            ),
-        ):
-            wordings[point] += (wording,)
-        found = (
-            *outline.doubts(),
-            *(doubt for _, findings in revised for doubt in findings.doubts()),
-        )
-        doubts = (
-            *(
-                (
-                    name,
-                    f"{lost.reference()}: файл из папки ДС не прочитан ({lost.reason()}), какие "
-                    "пункты ГП он меняет, неизвестно, пункт читает специалист",
-                )
-                for lost in self._package.unread()
-                for name in dict.fromkeys((*wordings, *(name for name, _ in found)))
-            ),
-            *found,
-        )
+        revised = self._revisions(active, points)
+        found = list(outline.doubts())
+        problems = list(self._package.problems())
+        for each in self._package.amendments():
+            problems.extend(self._idle(each))
+        for _, findings in revised:
+            found.extend(findings.doubts())
+            problems.extend(findings.problems())
+        wordings = self._wordings(outline, revised)
+        doubts = self._doubts(wordings, tuple(found))
         reasons: dict[str, str] = {}
         for point, reason in doubts:
             reasons.setdefault(point, reason)
-        return Stated(
-            wordings,
-            reasons,
-            self._day,
-            tuple(
-                dict.fromkeys(
-                    (
-                        *self._package.problems(),
-                        *(idle for each in self._package.amendments() for idle in self._idle(each)),
-                        *(problem for _, findings in revised for problem in findings.problems()),
-                        *(reason for _, reason in doubts),
-                    )
-                )
-            ),
-        )
+            problems.append(reason)
+        return Stated(wordings, reasons, self._day, tuple(dict.fromkeys(problems)))
+
+    def _revisions(
+        self, amendments: tuple[Amendment, ...], points: tuple[str, ...]
+    ) -> tuple[tuple[Amendment, Findings], ...]:
+        revised: list[tuple[Amendment, Findings]] = []
+        for pack in self._packs(amendments):
+            for amendment, findings in self._asked(pack, points):
+                revised.append((amendment, self._revised(amendment, findings)))
+        return tuple(revised)
+
+    def _wordings(
+        self, outline: Outline, revised: tuple[tuple[Amendment, Findings], ...]
+    ) -> dict[str, tuple[Wording, ...]]:
+        pairs = list(outline.wordings())
+        for amendment, findings in revised:
+            pairs.extend(Stamp(amendment).wordings(findings.changes()))
+        grouped: defaultdict[str, list[Wording]] = defaultdict(list)
+        for point, wording in pairs:
+            grouped[point].append(wording)
+        return {point: tuple(wordings) for point, wordings in grouped.items()}
+
+    def _doubts(
+        self, wordings: Mapping[str, tuple[Wording, ...]], found: tuple[tuple[str, str], ...]
+    ) -> tuple[tuple[str, str], ...]:
+        points = dict.fromkeys(wordings)
+        points.update(dict.fromkeys(point for point, _ in found))
+        doubts: list[tuple[str, str]] = []
+        for lost in self._package.unread():
+            reason = (
+                f"{lost.reference()}: файл из папки ДС не прочитан ({lost.reason()}), какие "
+                "пункты ГП он меняет, неизвестно, пункт читает специалист"
+            )
+            doubts.extend((point, reason) for point in points)
+        doubts.extend(found)
+        return tuple(doubts)
 
     def _packs(self, amendments: tuple[Amendment, ...]) -> tuple[tuple[Amendment, ...], ...]:
         packs: list[tuple[Amendment, ...]] = []
@@ -218,7 +220,8 @@ class Revising:
     def _revised(self, amendment: Amendment, findings: Findings) -> Findings:
         text = amendment.text()
         label = f"ДС {amendment.number()} ({amendment.reference()})"
-        return Checked(Cited(findings, text, label), text, label)
+        cited = Cited(findings, Original(text), label)
+        return Checked(cited, text, label)
 
     def _idle(self, amendment: Amendment) -> tuple[str, ...]:
         label = f"{amendment.reference()}: ДС {amendment.number()}"

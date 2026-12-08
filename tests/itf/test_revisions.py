@@ -5,6 +5,7 @@ from hamcrest import assert_that, contains_string, equal_to
 from app.itf.revisions import Asked, Checked, Cited, Stamp
 from app.itf.schema.change import Change, Changes, Revisions
 from app.llm.fake import FakeModel
+from app.policy.extraction_text import Original
 from app.policy.papers import Agreement, Opened
 
 
@@ -108,10 +109,9 @@ def test_asked_leaves_unread_an_amendment_that_the_answer_skips() -> None:
 
 
 def test_cited_drops_a_change_of_a_point_that_the_amendment_does_not_name() -> None:
-    text = "Изложить пункт 13 в редакции: 13. Новый текст"
     findings = Cited(
         _Found(Change(point="14", action="wording", text="13. Новый текст")),
-        text,
+        Original("Изложить пункт 13 в редакции: 13. Новый текст"),
         "ДС 5",
     )
     assert_that(
@@ -124,7 +124,7 @@ def test_cited_drops_a_change_of_a_point_that_the_amendment_does_not_name() -> N
 def test_cited_doubts_a_point_whose_change_it_drops() -> None:
     findings = Cited(
         _Found(Change(point="2.1", action="wording", text="2.1. Новый текст")),
-        "Пункт № 2.1 ГП изложить в новой редакции: «2.1. Новый текст»",
+        Original("Пункт № 2.1 ГП изложить в новой редакции: «2.1. Новый текст»"),
         "ДС 5",
     )
     assert_that(

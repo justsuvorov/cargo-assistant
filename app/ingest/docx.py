@@ -1,6 +1,7 @@
 import re
 from collections.abc import Callable
 from functools import singledispatchmethod
+from itertools import chain
 from pathlib import Path
 from typing import Final, Protocol, final
 
@@ -225,8 +226,8 @@ class Docx:
     def sheets(self) -> tuple[Sheet, ...]:
         document = Document(str(self._path))
         labels = Counting(document.element.body, self._numbering(document), document.styles.element)
-        rows = tuple(
-            row for block in document.iter_inner_content() for row in self._rows(block, labels)
+        rows = chain.from_iterable(
+            self._rows(block, labels) for block in document.iter_inner_content()
         )
         return (
             Page(

@@ -6,7 +6,7 @@ from app.itf.schema.change import Change, Changes, Revisions
 from app.llm.errors import MalformedError, UnavailableError
 from app.llm.messages import System, User
 from app.llm.model import Model
-from app.policy.extraction_text import Original
+from app.policy.extraction_text import Evidence, Original
 from app.policy.package import Amendment
 from app.policy.schema.profile import Wording
 
@@ -101,10 +101,8 @@ class Unread:
     def doubts(self) -> tuple[tuple[str, str], ...]:
         evidence = Original(self._amendment.text())
         named = tuple(point for point in self._points if evidence.names(point))
-        return tuple(
-            (top, self._problem())
-            for top in dict.fromkeys(point.split(".")[0] for point in named or self._points)
-        )
+        tops = dict.fromkeys(_top(point) for point in named or self._points)
+        return tuple((top, self._problem()) for top in tops)
 
     def _problem(self) -> str:
         return (
@@ -170,43 +168,41 @@ class Cited:
     that it does not name is thrown out and named in the problems, and its point goes to a
     person, since the reference may be written in a way that the code does not know."""
 
-    __slots__ = ("_findings", "_label", "_text")
+    __slots__ = ("_evidence", "_findings", "_label")
 
-    def __init__(self, findings: Findings, text: str, label: str) -> None:
+    def __init__(self, findings: Findings, evidence: Evidence, label: str) -> None:
         self._findings: Final = findings
-        self._text: Final = text
+        self._evidence: Final = evidence
         self._label: Final = label
 
     def changes(self) -> tuple[Change, ...]:
-        return tuple(
-            change
-            for change in self._findings.changes()
-            if Original(self._text).names(change.point)
-        )
+        return tuple(change for change in self._findings.changes() if self._named(change.point))
 
     def problems(self) -> tuple[str, ...]:
-        return (
-            *self._findings.problems(),
-            *(
+        problems = list(self._findings.problems())
+        for change in self._dropped():
+            problems.append(
                 f"{self._label}: документ не называет пункт {change.point}, правка отброшена"
-                for change in self._findings.changes()
-                if not Original(self._text).names(change.point)
-            ),
-        )
+            )
+        return tuple(problems)
 
     def doubts(self) -> tuple[tuple[str, str], ...]:
-        return (
-            *self._findings.doubts(),
-            *(
+        doubts = list(self._findings.doubts())
+        for change in self._dropped():
+            doubts.append(
                 (
-                    change.point.split(".")[0],
+                    _top(change.point),
                     f"{self._label}: ссылка на пункт {change.point} не распознана, правка "
                     "отброшена, пункт читает специалист",
                 )
-                for change in self._findings.changes()
-                if not Original(self._text).names(change.point)
-            ),
-        )
+            )
+        return tuple(doubts)
+
+    def _dropped(self) -> tuple[Change, ...]:
+        return tuple(change for change in self._findings.changes() if not self._named(change.point))
+
+    def _named(self, point: str) -> bool:
+        return self._evidence.names(point)
 
 
 @final
@@ -235,28 +231,20 @@ class Checked:
         return tuple(change for change in self._findings.changes() if not self._faults(change))
 
     def problems(self) -> tuple[str, ...]:
-        return (
-            *self._findings.problems(),
-            *(
-                fault
-                for change in self._findings.changes()
-                if change.action != "partial"
-                for fault in self._faults(change)
-            ),
-        )
+        problems = list(self._findings.problems())
+        for change in self._findings.changes():
+            if change.action != "partial":
+                problems.extend(self._faults(change))
+        return tuple(problems)
 
     def doubts(self) -> tuple[tuple[str, str], ...]:
-        return (
-            *self._findings.doubts(),
-            *(
-                (
-                    change.point.split(".")[0],
-                    fault if change.action == "partial" else self._doubt(change),
-                )
-                for change in self._findings.changes()
-                for fault in self._faults(change)[:1]
-            ),
-        )
+        doubts = list(self._findings.doubts())
+        for change in self._findings.changes():
+            faults = self._faults(change)
+            if faults:
+                reason = faults[0] if change.action == "partial" else self._doubt(change)
+                doubts.append((_top(change.point), reason))
+        return tuple(doubts)
 
     def _faults(self, change: Change) -> tuple[str, ...]:
         if change.action == "wording":
@@ -352,17 +340,19 @@ class Checked:
         if (
             Original(change.text).names(change.point)
             and _EXCLUSION.search(change.text)
-            and any(
-                not _DENIAL.search(sentence)
-                and all(number == change.point for number in _NUMBER.findall(sentence))
-                for sentence in _SENTENCE.split(self._text)
-                if Original(sentence).quotes(change.text)
-            )
+            and any(self._confirms(sentence, change) for sentence in _SENTENCE.split(self._text))
         ):
             return ()
         return (
             f"{self._label}: цитата исключения пункта {change.point} есть в документе, но не "
             "подтверждает исключение, правка отброшена",
+        )
+
+    def _confirms(self, sentence: str, change: Change) -> bool:
+        return (
+            Original(sentence).quotes(change.text)
+            and not _DENIAL.search(sentence)
+            and set(_NUMBER.findall(sentence)) <= {change.point}
         )
 
     def _doubt(self, change: Change) -> str:
@@ -386,7 +376,7 @@ class Stamp:
         number = self._amendment.number()
         return tuple(
             (
-                change.point.split(".")[0],
+                _top(change.point),
                 Wording(
                     source=f"ДС {number} п. {change.point}",
                     point=change.point,
@@ -397,3 +387,7 @@ class Stamp:
             )
             for change in dict.fromkeys(changes)
         )
+
+
+def _top(point: str) -> str:
+    return point.partition(".")[0]

@@ -2,7 +2,7 @@ import re
 from collections import Counter
 from datetime import date
 from enum import StrEnum
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import Final, Protocol, final
 
 from app.policy.package import Paper
@@ -92,12 +92,10 @@ class Sections:
         if not heads:
             reason = f"{self._paper.reference()}: в тексте нет пункта 1, ГП не делится на пункты"
             return Outlined((), ((_PREAMBLE, reason), (_SIGNATURES, reason)))
-        return Outlined(
-            self._wordings(lines, heads),
-            tuple(
-                doubt for _, number, top, kind in marks for doubt in self._doubts(number, top, kind)
-            ),
-        )
+        doubts: list[tuple[str, str]] = []
+        for _, number, top, kind in marks:
+            doubts.extend(self._doubts(number, top, kind))
+        return Outlined(self._wordings(lines, heads), tuple(doubts))
 
     def _wordings(
         self, lines: tuple[str, ...], heads: tuple[tuple[int, tuple[int, ...]], ...]
@@ -106,17 +104,14 @@ class Sections:
             (index for index in range(heads[-1][0] + 1, len(lines)) if _SIDES.match(lines[index])),
             len(lines),
         )
-        return (
-            (_PREAMBLE, self._wording("ГП, преамбула", "", lines[: heads[0][0]])),
-            *(
-                (
-                    str(number[0]),
-                    self._wording(f"ГП п. {_dotted(number)}", _dotted(number), lines[start:end]),
-                )
-                for (start, number), (end, _) in pairwise((*heads, (tail, ())))
-            ),
-            (_SIGNATURES, self._wording("ГП, подписи сторон", "", lines[tail:])),
-        )
+        wordings = [(_PREAMBLE, self._wording("ГП, преамбула", "", lines[: heads[0][0]]))]
+        for (start, number), (end, _) in pairwise((*heads, (tail, ()))):
+            point = _dotted(number)
+            wordings.append(
+                (str(number[0]), self._wording(f"ГП п. {point}", point, lines[start:end]))
+            )
+        wordings.append((_SIGNATURES, self._wording("ГП, подписи сторон", "", lines[tail:])))
+        return tuple(wordings)
 
     def _doubts(
         self, number: tuple[int, ...], top: int, kind: _Kind
@@ -146,7 +141,9 @@ class Sections:
         return ()
 
     def _lines(self) -> tuple[str, ...]:
-        return tuple(part for line in self._paper.text().splitlines() for part in self._cut(line))
+        return tuple(
+            chain.from_iterable(self._cut(line) for line in self._paper.text().splitlines())
+        )
 
     def _cut(self, line: str) -> tuple[str, ...]:
         number = _number(line)
@@ -155,7 +152,9 @@ class Sections:
         head, *rest = re.split(
             rf"\s+(?={re.escape(_dotted((*number, 1)))}\.?\s+(?:[^\W\d_]|[«\"]))", line, maxsplit=1
         )
-        return (head, *(part for tail in rest for part in self._cut(tail)))
+        if not rest:
+            return (head,)
+        return (head, *self._cut(rest[0]))
 
     def _marks(self, lines: tuple[str, ...]) -> tuple[tuple[int, tuple[int, ...], int, _Kind], ...]:
         numbers = tuple(_number(line) for line in lines)
