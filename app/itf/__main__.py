@@ -38,8 +38,8 @@ def match(catalog: Catalog, title: str, terms: tuple[str, ...], model: Model, ou
     )
 
 
-def terms(folder: Path, day: date, model: Model, out: TextIO) -> None:
-    read = Revising(Directory(folder).package(), model, day).terms()
+def terms(folder: Path, day: date, model: Model, size: int, out: TextIO) -> None:
+    read = Revising(Directory(folder).package(), model, day, size).terms()
     json.dump(
         {"points": [_point(read, point) for point in read.points()], "problems": read.problems()},
         out,
@@ -113,7 +113,7 @@ def _match(given: argparse.Namespace, environment: Environment) -> int:
 
 
 def _terms(given: argparse.Namespace, environment: Environment) -> int:
-    terms(given.folder, given.date, _model(environment), sys.stdout)
+    terms(given.folder, given.date, _model(environment), environment.itf_pack_chars, sys.stdout)
     return 0
 
 

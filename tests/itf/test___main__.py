@@ -46,7 +46,7 @@ def test_prints_each_point_of_the_policy_with_its_state_and_the_problems(tmp_pat
         document.add_paragraph(line)
     document.save(str(tmp_path / "ГП.docx"))
     out = io.StringIO()
-    terms(tmp_path, date(2025, 7, 1), FakeModel({}), out)
+    terms(tmp_path, date(2025, 7, 1), FakeModel({}), 100_000, out)
     printed = json.loads(out.getvalue())
     assert_that(
         printed,

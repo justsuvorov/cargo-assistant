@@ -1,10 +1,9 @@
-import json
 from datetime import date
 
 from hamcrest import assert_that, contains_string, equal_to
 
 from app.itf.revisions import Asked, Checked, Cited, Stamp
-from app.itf.schema.change import Change
+from app.itf.schema.change import Change, Changes, Revisions
 from app.llm.fake import FakeModel
 from app.policy.papers import Agreement, Opened
 
@@ -14,14 +13,17 @@ def _agreement(text: str, number: int = 5) -> Agreement:
 
 
 def _answer(*changes: tuple[str, str, str]) -> str:
-    return json.dumps(
-        {
-            "changes": [
-                {"point": point, "action": action, "text": text} for point, action, text in changes
-            ]
-        },
-        ensure_ascii=False,
-    )
+    return Revisions(
+        amendments=(
+            Changes(
+                id=1,
+                changes=tuple(
+                    Change.model_validate({"point": point, "action": action, "text": text})
+                    for point, action, text in changes
+                ),
+            ),
+        )
+    ).model_dump_json()
 
 
 class _Found:
@@ -44,11 +46,11 @@ def test_asked_gives_the_changes_that_the_model_found() -> None:
     amendment = _agreement("Изложить пункт 13 в редакции: 13. Новый текст")
     assert_that(
         Asked(
-            FakeModel({"itf.amendment.5": _answer(("13", "wording", "13. Новый текст"))}),
-            amendment,
+            FakeModel({"itf.amendments.5": _answer(("13", "wording", "13. Новый текст"))}),
+            (amendment,),
             ("13",),
         )
-        .findings()
+        .findings()[0][1]
         .changes(),
         equal_to((Change(point="13", action="wording", text="13. Новый текст"),)),
         "Asked does not give the changes that the model found",
@@ -57,10 +59,10 @@ def test_asked_gives_the_changes_that_the_model_found() -> None:
 
 def test_asked_doubts_the_points_that_an_unread_amendment_names() -> None:
     findings = Asked(
-        FakeModel({"itf.amendment.5": "не JSON"}),
-        _agreement("Изложить пункт 13.2 в новой редакции"),
+        FakeModel({"itf.amendments.5": "не JSON"}),
+        (_agreement("Изложить пункт 13.2 в новой редакции"),),
         ("12", "13", "13.2", "14"),
-    ).findings()
+    ).findings()[0][1]
     assert_that(
         tuple(point for point, _ in findings.doubts()),
         equal_to(("13",)),
@@ -70,10 +72,10 @@ def test_asked_doubts_the_points_that_an_unread_amendment_names() -> None:
 
 def test_asked_doubts_every_point_when_an_unread_amendment_names_none() -> None:
     findings = Asked(
-        FakeModel({"itf.amendment.5": "не JSON"}),
-        _agreement("Стороны договорились о новых условиях"),
+        FakeModel({"itf.amendments.5": "не JSON"}),
+        (_agreement("Стороны договорились о новых условиях"),),
         ("1", "2", "2.1"),
-    ).findings()
+    ).findings()[0][1]
     assert_that(
         tuple(point for point, _ in findings.doubts()),
         equal_to(("1", "2")),
@@ -83,12 +85,25 @@ def test_asked_doubts_every_point_when_an_unread_amendment_names_none() -> None:
 
 def test_asked_names_the_amendment_that_the_model_did_not_read() -> None:
     findings = Asked(
-        FakeModel({"itf.amendment.5": "не JSON"}), _agreement("Текст"), ("1",)
-    ).findings()
+        FakeModel({"itf.amendments.5": "не JSON"}), (_agreement("Текст"),), ("1",)
+    ).findings()[0][1]
     assert_that(
         "\n".join(findings.problems()),
         contains_string("ДС/ДС 5.docx"),
         "Asked does not name the amendment that the model did not read",
+    )
+
+
+def test_asked_leaves_unread_an_amendment_that_the_answer_skips() -> None:
+    findings = Asked(
+        FakeModel({"itf.amendments.5+6": _answer(("13", "wording", "13. Новый текст"))}),
+        (_agreement("Изложить пункт 13", 5), _agreement("Изложить пункт 14", 6)),
+        ("13", "14"),
+    ).findings()[1][1]
+    assert_that(
+        "\n".join(findings.problems()),
+        contains_string("ДС/ДС 6.docx"),
+        "Asked does not leave unread an amendment that the answer skips",
     )
 
 

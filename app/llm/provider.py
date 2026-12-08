@@ -68,7 +68,8 @@ class Backend(Protocol):
 @final
 class Insistent:
     """Backend that asks again when the answer is empty after reasoning is removed, as happens
-    when the model spends its whole budget on thinking."""
+    when the model spends its whole budget on thinking; an empty answer cut at the token limit
+    is passed on as cut, because asking again would cut it again."""
 
     __slots__ = ("_cadence", "_journal", "_provider")
 
@@ -84,7 +85,7 @@ class Insistent:
                 break
             time.sleep(wait)
             reply = self._provider.reply(messages, shape, deadline)
-            if Thoughtless(Raw(reply.text())).text():
+            if reply.truncated() or Thoughtless(Raw(reply.text())).text():
                 return reply
             self._journal.info(
                 f"Модель вернула пустой ответ с попытки {attempt + 1} "

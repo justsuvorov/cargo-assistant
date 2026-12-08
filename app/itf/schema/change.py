@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 
 class Change(BaseModel):
@@ -25,8 +25,25 @@ class Change(BaseModel):
 
 
 class Changes(BaseModel):
-    """Answer of the model about one amendment: every point of the policy that it changes."""
+    """Answer of the model about one amendment of a pack: the number of the amendment in the
+    request and every point of the policy that it changes."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    id: StrictInt
     changes: tuple[Change, ...]
+
+
+class Revisions(BaseModel):
+    """Answer of the model about a pack of amendments: the changes of each amendment."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    amendments: tuple[Changes, ...]
+
+    @field_validator("amendments")
+    @classmethod
+    def distinct(cls, value: tuple[Changes, ...]) -> tuple[Changes, ...]:
+        if len({changes.id for changes in value}) < len(value):
+            raise ValueError("в ответе два результата для одного ДС")
+        return value

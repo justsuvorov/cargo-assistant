@@ -6,8 +6,9 @@ from typing import Final, Protocol, final
 from app.domain.clause import Clause
 from app.domain.errors import UnreadableError
 from app.domain.field import Blank, Field
-from app.itf.revisions import Asked, Checked, Cited, Findings, Stamp
+from app.itf.revisions import Asked, Checked, Cited, Findings, Stamp, Unread
 from app.itf.sections import Sections
+from app.llm.errors import TruncatedError
 from app.llm.model import Model
 from app.policy.package import Amendment, Package
 from app.policy.schema.profile import Wording
@@ -113,8 +114,11 @@ class Stated:
 @final
 class Revising:
     """Reading of a package on a day: code splits the general policy into points, the model finds
-    the changes of each amendment in force, one request per amendment, and code checks them
-    against the text of the amendment.
+    the changes of the amendments in force, one request per pack of amendments whose texts
+    together fit the given number of characters, and code checks them against the text of each
+    amendment, so the number of requests grows with the length of the amendments, not with their
+    number. A pack whose answer is cut at the limit of tokens is asked again in two halves, down to
+    single amendments.
 
     An amendment to named declarations and an amendment that takes effect after the day change
     no point: the model is not asked about them, and the problems name them. A file of
@@ -123,20 +127,24 @@ class Revising:
     into force and scope of an amendment come from the package, never from the model.
     """
 
-    __slots__ = ("_day", "_model", "_package")
+    __slots__ = ("_day", "_model", "_package", "_size")
 
-    def __init__(self, package: Package, model: Model, day: date) -> None:
+    def __init__(self, package: Package, model: Model, day: date, size: int) -> None:
         self._package: Final = package
         self._model: Final = model
         self._day: Final = day
+        self._size: Final = size
 
     def terms(self) -> Terms:
         outline = Sections(self._package.policy()).survey()
         points = tuple(wording.point for _, wording in outline.wordings() if wording.point)
+        active = tuple(
+            amendment for amendment in self._package.amendments() if not self._idle(amendment)
+        )
         revised = tuple(
-            (amendment, self._revised(amendment, points))
-            for amendment in self._package.amendments()
-            if not self._idle(amendment)
+            (amendment, self._revised(amendment, findings))
+            for pack in self._packs(active)
+            for amendment, findings in self._asked(pack, points)
         )
         wordings: defaultdict[str, tuple[Wording, ...]] = defaultdict(tuple)
         for point, wording in (
@@ -183,12 +191,34 @@ class Revising:
             ),
         )
 
-    def _revised(self, amendment: Amendment, points: tuple[str, ...]) -> Findings:
+    def _packs(self, amendments: tuple[Amendment, ...]) -> tuple[tuple[Amendment, ...], ...]:
+        packs: list[tuple[Amendment, ...]] = []
+        for amendment in amendments:
+            if packs and (
+                sum(len(each.text()) for each in packs[-1]) + len(amendment.text()) <= self._size
+            ):
+                packs[-1] += (amendment,)
+            else:
+                packs.append((amendment,))
+        return tuple(packs)
+
+    def _asked(
+        self, pack: tuple[Amendment, ...], points: tuple[str, ...]
+    ) -> tuple[tuple[Amendment, Findings], ...]:
+        try:
+            return Asked(self._model, pack, points).findings()
+        except TruncatedError:
+            if len(pack) == 1:
+                return (
+                    (pack[0], Unread(pack[0], points, "ответ модели обрезан по пределу токенов")),
+                )
+            half = len(pack) // 2
+            return (*self._asked(pack[:half], points), *self._asked(pack[half:], points))
+
+    def _revised(self, amendment: Amendment, findings: Findings) -> Findings:
         text = amendment.text()
         label = f"ДС {amendment.number()} ({amendment.reference()})"
-        return Checked(
-            Cited(Asked(self._model, amendment, points).findings(), text, label), text, label
-        )
+        return Checked(Cited(findings, text, label), text, label)
 
     def _idle(self, amendment: Amendment) -> tuple[str, ...]:
         label = f"{amendment.reference()}: ДС {amendment.number()}"

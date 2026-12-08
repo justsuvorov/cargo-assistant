@@ -1,18 +1,28 @@
-import json
+import random
 from datetime import date
 from pathlib import Path
 
 from docx import Document
 from hamcrest import assert_that, contains_string, equal_to, raises
+from pydantic import BaseModel
 
 from app.domain.errors import UnreadableError
+from app.itf.schema.change import Change, Changes, Revisions
 from app.itf.terms import Revising, Terms
+from app.llm.deadline import Deadline, Rhythm
+from app.llm.errors import TruncatedError
 from app.llm.fake import FakeModel
+from app.llm.ledger import Memory, Route
+from app.llm.messages import Message
+from app.llm.model import Strict
+from app.llm.provider import Answered, Cut, Insistent, Reply
+from app.llm.schema.shape import Shape
 from app.policy.assembled import Assembled, Listed, Noted
 from app.policy.directory import Directory
 from app.policy.opening import Unopened
 from app.policy.package import Amendment
 from app.policy.papers import Agreement, Opened
+from tests.llm.stub import Quiet
 
 
 def _package(*amendments: Amendment, policy: str = "") -> Assembled:
@@ -36,15 +46,51 @@ def _agreement(
     return Agreement(Opened(f"ДС/ДС {number}.docx", text), number, effective, scope)
 
 
+class _Cut:
+    """Model double whose answer about more than one amendment is cut at the limit of tokens;
+    it remembers every request."""
+
+    def __init__(self, model: FakeModel) -> None:
+        self.model = model
+        self.asked: list[tuple[Message, ...]] = []
+
+    def answer[T: BaseModel](
+        self, purpose: str, messages: tuple[Message, ...], schema: type[T]
+    ) -> T:
+        self.asked.append(messages)
+        if "+" in purpose:
+            raise TruncatedError(f"Ответ на запрос {purpose} обрезан")
+        return self.model.answer(purpose, messages, schema)
+
+
+class _Exhausted:
+    """Backend double whose model spends the whole token limit on reasoning about more than one
+    amendment and answers about a single one from the recorded answers by its text."""
+
+    def __init__(self, answers: dict[str, str]) -> None:
+        self.answers = answers
+
+    def reply(self, messages: tuple[Message, ...], _shape: Shape, _deadline: Deadline) -> Reply:
+        request = messages[-1].text()
+        if "=== Документ 2 ===" in request:
+            return Cut("", (5, 4))
+        return Answered(
+            next(answer for text, answer in self.answers.items() if text in request), (5, 4)
+        )
+
+
 def _answer(*changes: tuple[str, str, str]) -> str:
-    return json.dumps(
-        {
-            "changes": [
-                {"point": point, "action": action, "text": text} for point, action, text in changes
-            ]
-        },
-        ensure_ascii=False,
-    )
+    return Revisions(
+        amendments=(
+            Changes(
+                id=1,
+                changes=tuple(
+                    Change.model_validate({"point": point, "action": action, "text": text})
+                    for point, action, text in changes
+                ),
+            ),
+        )
+    ).model_dump_json()
 
 
 def test_reads_points_and_the_continuation_of_the_next_point() -> None:
@@ -52,6 +98,7 @@ def test_reads_points_and_the_continuation_of_the_next_point() -> None:
         _package(policy="Преамбула\n1. Первый пункт\n2. Второй пункт\nПродолжение"),
         FakeModel({}),
         date(2025, 1, 1),
+        100_000,
     ).terms()
     assert_that(
         (terms.points(), terms.clause("2").text()),
@@ -63,8 +110,9 @@ def test_reads_points_and_the_continuation_of_the_next_point() -> None:
 def test_replaces_a_subpoint_by_the_amendment_and_keeps_its_neighbour() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 13.1 в редакции: «13.1. Новое условие»")),
-        FakeModel({"itf.amendment.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
+        FakeModel({"itf.amendments.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         terms.clause("13").text(),
@@ -76,8 +124,9 @@ def test_replaces_a_subpoint_by_the_amendment_and_keeps_its_neighbour() -> None:
 def test_gives_the_replaced_wording_as_superseded() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 13.1 в редакции: «13.1. Новое условие»")),
-        FakeModel({"itf.amendment.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
+        FakeModel({"itf.amendments.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         tuple((wording.source, wording.text) for wording in terms.superseded("13")),
@@ -89,8 +138,9 @@ def test_gives_the_replaced_wording_as_superseded() -> None:
 def test_gives_the_standing_wordings_one_by_one() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 13.1 в редакции: «13.1. Новое условие»")),
-        FakeModel({"itf.amendment.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
+        FakeModel({"itf.amendments.5": _answer(("13.1", "wording", "13.1. Новое условие"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         tuple(
@@ -120,16 +170,124 @@ def test_takes_the_later_amendment_over_the_earlier_one() -> None:
         ),
         FakeModel(
             {
-                "itf.amendment.5": _answer(("14", "wording", "14. Пятое")),
-                "itf.amendment.6": _answer(("14", "wording", "14. Шестое")),
+                "itf.amendments.5+6": Revisions(
+                    amendments=tuple(
+                        Changes(
+                            id=index, changes=(Change(point="14", action="wording", text=text),)
+                        )
+                        for index, text in ((1, "14. Пятое"), (2, "14. Шестое"))
+                    )
+                ).model_dump_json(),
             }
         ),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         terms.clause("14").reference(),
         equal_to("ДС 6 п. 14"),
         "Terms do not take the later amendment over the earlier one",
+    )
+
+
+def test_asks_the_model_once_about_amendments_that_fit_one_request() -> None:
+    numbers = range(1, random.randint(5, 40))
+    model = FakeModel(
+        {
+            "itf.amendments." + "+".join(map(str, numbers)): Revisions(
+                amendments=tuple(Changes(id=number, changes=()) for number in numbers)
+            ).model_dump_json()
+        }
+    )
+    Revising(
+        _package(*(_agreement(number, f"ДС {number} продлевает полис") for number in numbers)),
+        model,
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        model.count(),
+        equal_to(1),
+        "Terms do not ask the model once about amendments that fit one request",
+    )
+
+
+def test_asks_the_model_again_about_an_amendment_beyond_the_size_of_a_request() -> None:
+    model = FakeModel({f"itf.amendments.{number}": _answer() for number in (5, 6)})
+    Revising(
+        _package(
+            _agreement(5, "ДС пять продлевает полис"), _agreement(6, "ДС шесть продлевает полис")
+        ),
+        model,
+        date(2025, 7, 1),
+        len("ДС пять продлевает полис"),
+    ).terms()
+    assert_that(
+        model.count(),
+        equal_to(2),
+        "Terms do not ask the model again about an amendment beyond the size of a request",
+    )
+
+
+def test_asks_again_in_halves_about_a_pack_whose_answer_is_cut() -> None:
+    texts = (
+        "Пункт 13 Полиса принять в следующей редакции:\n«13. Пятое»",
+        "Пункт 14 Полиса принять в следующей редакции:\n«14. Шестое»",
+    )
+    model = _Cut(
+        FakeModel(
+            {
+                "itf.amendments.5": _answer(("13", "wording", "13. Пятое")),
+                "itf.amendments.6": _answer(("14", "wording", "14. Шестое")),
+            }
+        )
+    )
+    terms = Revising(
+        _package(_agreement(5, texts[0]), _agreement(6, texts[1])),
+        model,
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        (
+            tuple(tuple(text in messages[-1].text() for text in texts) for messages in model.asked),
+            terms.clause("13").reference(),
+            terms.clause("14").reference(),
+        ),
+        equal_to((((True, True), (True, False), (False, True)), "ДС 5 п. 13", "ДС 6 п. 14")),
+        "Terms do not ask again in halves about a pack whose answer is cut",
+    )
+
+
+def test_asks_again_in_halves_when_the_model_spends_the_limit_on_reasoning() -> None:
+    texts = (
+        "Пункт 13 Полиса принять в следующей редакции:\n«13. Пятое»",
+        "Пункт 14 Полиса принять в следующей редакции:\n«14. Шестое»",
+    )
+    terms = Revising(
+        _package(_agreement(5, texts[0]), _agreement(6, texts[1])),
+        Strict(
+            Insistent(
+                _Exhausted(
+                    {
+                        texts[0]: _answer(("13", "wording", "13. Пятое")),
+                        texts[1]: _answer(("14", "wording", "14. Шестое")),
+                    }
+                ),
+                Rhythm(3, 0.0),
+                Quiet(),
+            ),
+            Route("vsk", "m"),
+            Memory(),
+            5.0,
+        ),
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        (terms.clause("13").reference(), terms.clause("14").reference()),
+        equal_to(("ДС 5 п. 13", "ДС 6 п. 14")),
+        "Terms do not ask again in halves when the model spends the limit on reasoning",
     )
 
 
@@ -139,6 +297,7 @@ def test_does_not_ask_about_an_amendment_that_takes_effect_after_the_day() -> No
         _package(_agreement(5, "Пункт 14 изложить: 14. Пятое", date(2025, 8, 1))),
         model,
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         (model.count(), terms.clause("14").reference()),
@@ -153,6 +312,7 @@ def test_names_an_amendment_to_named_declarations_as_not_applied() -> None:
         _package(_agreement(5, "Пункт 14 изложить: 14. Пятое", scope=("120",))),
         model,
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         (model.count(), terms.problems()),
@@ -164,8 +324,9 @@ def test_names_an_amendment_to_named_declarations_as_not_applied() -> None:
 def test_refuses_a_point_whose_change_was_thrown_out() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 14 в редакции: 14. Новое")),
-        FakeModel({"itf.amendment.5": _answer(("14", "wording", "14. Придуманное"))}),
+        FakeModel({"itf.amendments.5": _answer(("14", "wording", "14. Придуманное"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         lambda: terms.clause("14"),
@@ -177,8 +338,9 @@ def test_refuses_a_point_whose_change_was_thrown_out() -> None:
 def test_refuses_the_point_named_by_an_amendment_that_the_model_did_not_read() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 14 в новой редакции")),
-        FakeModel({"itf.amendment.5": "не JSON"}),
+        FakeModel({"itf.amendments.5": "не JSON"}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         lambda: terms.standing("14"),
@@ -190,8 +352,9 @@ def test_refuses_the_point_named_by_an_amendment_that_the_model_did_not_read() -
 def test_keeps_a_point_that_an_unread_amendment_does_not_name() -> None:
     terms = Revising(
         _package(_agreement(5, "Изложить пункт 14 в новой редакции")),
-        FakeModel({"itf.amendment.5": "не JSON"}),
+        FakeModel({"itf.amendments.5": "не JSON"}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         terms.clause("13").reference(),
@@ -203,8 +366,9 @@ def test_keeps_a_point_that_an_unread_amendment_does_not_name() -> None:
 def test_refuses_every_point_when_an_unread_amendment_names_none() -> None:
     terms = Revising(
         _package(_agreement(5, "Стороны договорились о новых условиях")),
-        FakeModel({"itf.amendment.5": "не JSON"}),
+        FakeModel({"itf.amendments.5": "не JSON"}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         lambda: terms.superseded("13"),
@@ -224,12 +388,13 @@ def test_refuses_two_different_wordings_of_one_point_from_one_amendment() -> Non
         ),
         FakeModel(
             {
-                "itf.amendment.5": _answer(
+                "itf.amendments.5": _answer(
                     ("14", "wording", "14. Одно"), ("14", "wording", "14. Другое")
                 )
             }
         ),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         lambda: terms.clause("14"),
@@ -241,8 +406,9 @@ def test_refuses_two_different_wordings_of_one_point_from_one_amendment() -> Non
 def test_gives_an_excluded_point_an_empty_text_with_its_source() -> None:
     terms = Revising(
         _package(_agreement(5, "Пункт 14 Полиса исключить.")),
-        FakeModel({"itf.amendment.5": _answer(("14", "exclusion", "Пункт 14 Полиса исключить"))}),
+        FakeModel({"itf.amendments.5": _answer(("14", "exclusion", "Пункт 14 Полиса исключить"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         (terms.clause("14").text(), terms.clause("14").reference()),
@@ -262,12 +428,13 @@ def test_adds_a_subpoint_that_an_amendment_supplements_a_point_with() -> None:
         ),
         FakeModel(
             {
-                "itf.amendment.5": _answer(
+                "itf.amendments.5": _answer(
                     ("13.3", "wording", "По истечении указанного срока Полис продлевается.")
                 )
             }
         ),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         tuple(wording.source for wording in terms.standing("13")),
@@ -279,8 +446,9 @@ def test_adds_a_subpoint_that_an_amendment_supplements_a_point_with() -> None:
 def test_adds_a_new_point_of_an_amendment() -> None:
     terms = Revising(
         _package(_agreement(5, "Дополнить Полис пунктом 15: 15. Новый пункт")),
-        FakeModel({"itf.amendment.5": _answer(("15", "wording", "15. Новый пункт"))}),
+        FakeModel({"itf.amendments.5": _answer(("15", "wording", "15. Новый пункт"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         terms.points()[-3:],
@@ -290,7 +458,7 @@ def test_adds_a_new_point_of_an_amendment() -> None:
 
 
 def test_gives_an_unknown_point_as_absent_without_wordings() -> None:
-    terms = Revising(_package(), FakeModel({}), date(2025, 7, 1)).terms()
+    terms = Revising(_package(), FakeModel({}), date(2025, 7, 1), 100_000).terms()
     assert_that(
         (terms.clause("99").text(), terms.standing("99"), terms.superseded("99")),
         equal_to(("", (), ())),
@@ -300,7 +468,7 @@ def test_gives_an_unknown_point_as_absent_without_wordings() -> None:
 
 def test_refuses_a_point_with_broken_numbering() -> None:
     terms = Revising(
-        _package(policy="1. А\n2. Б\n2. В\n3. Г"), FakeModel({}), date(2025, 7, 1)
+        _package(policy="1. А\n2. Б\n2. В\n3. Г"), FakeModel({}), date(2025, 7, 1), 100_000
     ).terms()
     assert_that(
         lambda: terms.clause("2"),
@@ -311,7 +479,7 @@ def test_refuses_a_point_with_broken_numbering() -> None:
 
 def test_names_the_doubts_among_the_problems() -> None:
     terms = Revising(
-        _package(policy="1. А\n2. Б\n2. В\n3. Г"), FakeModel({}), date(2025, 7, 1)
+        _package(policy="1. А\n2. Б\n2. В\n3. Г"), FakeModel({}), date(2025, 7, 1), 100_000
     ).terms()
     assert_that(
         "\n".join(terms.problems()),
@@ -328,7 +496,7 @@ def test_keeps_a_table_of_the_policy_file_inside_its_point(tmp_path: Path) -> No
     document.add_paragraph("2. Второй пункт")
     document.save(str(tmp_path / "ГП.docx"))
     assert_that(
-        Revising(Directory(tmp_path).package(), FakeModel({}), date(2025, 7, 1))
+        Revising(Directory(tmp_path).package(), FakeModel({}), date(2025, 7, 1), 100_000)
         .terms()
         .clause("1")
         .text(),
@@ -344,7 +512,9 @@ def test_refuses_every_point_while_a_file_of_amendments_is_unread(tmp_path: Path
     document.save(str(tmp_path / "ГП.docx"))
     (tmp_path / "ДС").mkdir()
     (tmp_path / "ДС" / "ДС 1.docx").write_bytes(b"not a document")
-    terms = Revising(Directory(tmp_path).package(), FakeModel({}), date(2025, 7, 1)).terms()
+    terms = Revising(
+        Directory(tmp_path).package(), FakeModel({}), date(2025, 7, 1), 100_000
+    ).terms()
     assert_that(
         tuple(_refusal(terms, point) for point in terms.points()),
         equal_to(tuple((point, True) for point in ("Преамбула", "1", "2", "Подписи сторон"))),
@@ -361,8 +531,9 @@ def test_refuses_a_point_added_by_an_amendment_while_another_file_is_unread() ->
             Listed((), ()),
             Noted((), (Unopened("ДС/ДС 6.docx", "файл повреждён"),)),
         ),
-        FakeModel({"itf.amendment.5": _answer(("15", "wording", "15. Новый пункт"))}),
+        FakeModel({"itf.amendments.5": _answer(("15", "wording", "15. Новый пункт"))}),
         date(2025, 7, 1),
+        100_000,
     ).terms()
     assert_that(
         lambda: terms.clause("15"),

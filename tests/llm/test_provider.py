@@ -3,13 +3,24 @@ import random
 
 from hamcrest import assert_that, equal_to, raises
 
-from app.llm.deadline import Countdown, Rhythm
+from app.llm.deadline import Countdown, Deadline, Rhythm
 from app.llm.errors import UnavailableError
-from app.llm.messages import User
-from app.llm.provider import Insistent
+from app.llm.messages import Message, User
+from app.llm.provider import Cut, Insistent, Reply
 from app.llm.schema.shape import Shape
 from tests.llm.answers import Point
 from tests.llm.stub import Quiet, Scripted
+
+
+class Exhausted:
+    """Backend double whose model spends the whole token limit on reasoning and says nothing."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def reply(self, _messages: tuple[Message, ...], _shape: Shape, _deadline: Deadline) -> Reply:
+        self.calls += 1
+        return Cut("", (5, 4))
 
 
 def test_asks_again_after_empty_answer() -> None:
@@ -47,4 +58,16 @@ def test_makes_no_more_requests_than_attempts() -> None:
         )
     assert_that(
         backend.calls, equal_to(attempts), "Empty answers do not stop at the allowed attempts"
+    )
+
+
+def test_passes_on_an_empty_answer_cut_by_the_token_limit_without_asking_again() -> None:
+    backend = Exhausted()
+    Insistent(backend, Rhythm(random.randint(2, 4), 0.0), Quiet()).reply(
+        (User("q"),), Shape(Point), Countdown(5.0)
+    )
+    assert_that(
+        backend.calls,
+        equal_to(1),
+        "Empty answer cut by the token limit is not passed on without asking again",
     )
