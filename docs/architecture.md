@@ -32,7 +32,7 @@ jobs         ──► reconcile*, rules (только загрузка карт
                  llm, ingest, storage, core, domain
 reconcile    ──► rules, domain                                 (D-42, T-29)
 semantic     ──► llm, domain                                   (T-30)
-itf          ──► llm, ingest, core                             (D-74)
+itf          ──► policy, llm, ingest, core, domain             (D-74, D-75)
 knowledge*   ──► llm, domain                                    (* этап 5, ещё нет)
 policy       ──► llm, ingest, core, domain
 declarations ──► ingest, domain
@@ -63,6 +63,20 @@ core, storage, domain ──► —
   выбирает коды только из справочника; код вне справочника и сбой вызова оставляют формулировку
   несопоставленной, а примечание к ячейке называет её. Ручной запуск:
   `python -m app.itf match <книга> <лист справочника> <формулировки...> --env <файл>`.
+- Условия договора для ИТФ (D-75) — интерфейс `Terms` в `app/itf/terms.py`. По пункту ГП
+  (номер, «Преамбула», «Подписи сторон») он отдаёт редакцию на дату актуальности со ссылкой на
+  источник, действующие и заменённые редакции и проблемы пакета. `Revising` читает пакет полиса
+  из `app/policy`, `Sections` (`app/itf/sections.py`) кодом делит ГП на пункты и подпункты. ДС,
+  которые вступили в силу к дате и относятся ко всем декларациям, уходят модели пачками: в пачку
+  идут ДС подряд, пока сумма их текстов не превысит `ITF_PACK_CHARS` символов, одна пачка — один
+  вызов (`purpose` `itf.amendments.<N+N…>`, схема `app/itf/schema/change.py`). Ответ, обрезанный
+  по `LLM_MAX_TOKENS`, переспрашивается двумя половинами пачки; ДС, которое ответ пропустил,
+  остаётся непрочитанным. ДС длиннее предела уходит отдельным запросом целиком, обрезанный
+  ответ по нему — к специалисту. `Cited` и `Checked`
+  (`app/itf/revisions.py`) принимают правку, только если ДС называет её пункт, а текст новой
+  редакции стоит в ДС дословно. Редакцию выбирает `Editions` из `app/policy/wording.py`: правило
+  D-33 не дублируется. Ручной запуск:
+  `python -m app.itf terms <папка полиса> --date ГГГГ-ММ-ДД --env <файл>`.
 
 ## Модель данных
 
@@ -243,7 +257,7 @@ soffice/                                       конвертация .doc (ни
 - модель: `LLM_PROVIDER`, `LLM_ALLOW_EXTERNAL`, `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL`,
   `LLM_RESPONSE_FORMAT`, `LLM_THINKING_BUDGET`, `LLM_MAX_TOKENS`, `LLM_MAX_CONCURRENCY`,
   `LLM_TIMEOUT`, `LLM_TOTAL_TIMEOUT`, `LLM_RETRY_*`, `LLM_EMPTY_*`, `LLM_VERIFY_TLS`,
-  `LLM_CA_BUNDLE`, `ANTHROPIC_*`, `GEMINI_*`, `SEMANTIC_THREADS`, `SEMANTIC_PACK_SIZE`;
+  `LLM_CA_BUNDLE`, `ANTHROPIC_*`, `GEMINI_*`, `SEMANTIC_THREADS`, `SEMANTIC_PACK_SIZE`, `ITF_PACK_CHARS`;
 - воркер: `WORKER_MAX_JOBS`, `WORKER_POLL_INTERVAL`, `WORKER_JOB_TIMEOUT`, `WORKER_MAX_ATTEMPTS`,
   `WORKER_BEAT_INTERVAL`, `WORKER_PURGE_INTERVAL`, `JOURNAL_RETENTION_MONTHS`;
 - вход: `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`,

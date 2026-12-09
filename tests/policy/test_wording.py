@@ -397,6 +397,45 @@ def test_editions_treat_a_trailing_dot_of_a_point_as_nothing() -> None:
     )
 
 
+def test_editions_give_the_standing_wordings_in_the_order_of_points() -> None:
+    day = _day()
+    second = _wording(source="ГП п. 5.2", point="5.2", effective=day)
+    first = _wording(source="ГП п. 5.1", point="5.1", effective=day)
+    edition = _wording(source="ДС 1 п. 5.1", point="5.1", effective=day, amendment=1)
+    assert_that(
+        Editions("object", (second, first, edition)).standing(_Trip("1", day)),
+        equal_to((edition, second)),
+        "Editions do not give the standing wordings in the order of points",
+    )
+
+
+def test_editions_refuse_the_standing_wordings_of_a_point_worded_twice_equally() -> None:
+    day = _day()
+    one = _wording(source="ДС 1 п. 5", point="5", effective=day, amendment=1, text="а")
+    other = _wording(source="ДС 1 п. 5", point="5", effective=day, amendment=1, text="б")
+    editions = Editions("object", (one, other))
+    assert_that(
+        lambda: editions.standing(_Trip("1", day)),
+        raises(UnreadableError, "равноправные"),
+        "Editions do not refuse the standing wordings of a point worded twice equally",
+    )
+
+
+def test_editions_give_the_governing_wordings_that_another_supersedes() -> None:
+    day = _day()
+    policy = _wording(source="ГП п. 5.1", point="5.1", effective=day)
+    neighbour = _wording(source="ГП п. 5.2", point="5.2", effective=day)
+    edition = _wording(source="ДС 1 п. 5.1", point="5.1", effective=day, amendment=1)
+    later = _wording(
+        source="ДС 2 п. 5.2", point="5.2", effective=day + timedelta(days=1), amendment=2
+    )
+    assert_that(
+        Editions("object", (policy, neighbour, edition, later)).superseded(_Trip("1", day)),
+        equal_to((policy,)),
+        "Editions do not give only the governing wordings that another supersedes",
+    )
+
+
 def test_gathered_clause_lists_the_sources_in_the_order_given() -> None:
     assert_that(
         Gathered(

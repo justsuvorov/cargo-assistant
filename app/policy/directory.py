@@ -3,7 +3,7 @@ from typing import Final, Protocol, final
 
 from app.domain.errors import UnreadableError
 from app.policy.amendments import Amendments
-from app.policy.assembled import Assembled, Listed
+from app.policy.assembled import Assembled, Listed, Noted
 from app.policy.carriers import Carriers
 from app.policy.layout import Layout
 from app.policy.listing import Listing
@@ -45,5 +45,11 @@ class Directory:
             policy.items()[0],
             amendments.items(),
             Listed(conditions.items(), carriers.items()),
-            policy.problems() + amendments.problems() + conditions.problems() + carriers.problems(),
+            Noted(
+                policy.problems()
+                + amendments.problems()
+                + conditions.problems()
+                + carriers.problems(),
+                amendments.unread(),
+            ),
         )

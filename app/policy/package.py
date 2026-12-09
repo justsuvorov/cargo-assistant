@@ -23,11 +23,21 @@ class Amendment(Paper, Protocol):
     def scope(self) -> tuple[str, ...]: ...
 
 
+class Lost(Protocol):
+    """File of a policy package that could not be read into text, with the reason."""
+
+    def reference(self) -> str: ...
+
+    def reason(self) -> str: ...
+
+
 class Package(Protocol):
     """Documents of one policy told apart by their content, and what could not be settled.
 
     Each file that was left out and may matter, such as a draft amendment or a scan without
-    text, is named in problems, so that the expert sees it before approving the profile.
+    text, is named in problems, so that the expert sees it before approving the profile. A file
+    of the folder of amendments that could not be read is also given as unread, because nobody
+    knows which points of the policy it changes.
     """
 
     def policy(self) -> Paper: ...
@@ -39,3 +49,5 @@ class Package(Protocol):
     def carriers(self) -> tuple[str, ...]: ...
 
     def problems(self) -> tuple[str, ...]: ...
+
+    def unread(self) -> tuple[Lost, ...]: ...

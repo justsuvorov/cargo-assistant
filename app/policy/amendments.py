@@ -1,8 +1,8 @@
 from pathlib import Path, PurePosixPath
 from typing import Final, final
 
-from app.policy.opening import Opening
-from app.policy.outcome import Outcome, Result
+from app.policy.opening import Opening, Unopened
+from app.policy.outcome import Gapped, Partial
 from app.policy.package import Amendment, Paper
 from app.policy.signing import Signing
 from app.policy.title import Title
@@ -17,7 +17,8 @@ class Amendments:
     The title of a document tells an amendment from an attachment, and the file name does not.
     Two files with one number and different text are both left out and named in problems; a
     copy with the same text is taken once. A folder in which no amendment text was found is named
-    in problems too.
+    in problems too. A file that could not be read is also given as unread, since it may be an
+    amendment.
     """
 
     __slots__ = ("_files", "_root")
@@ -26,12 +27,9 @@ class Amendments:
         self._files: Final = files
         self._root: Final = root
 
-    def survey(self) -> Outcome[Amendment]:
-        opened = tuple(
-            Opening(path, self._root).survey()
-            for path in self._files
-            if path.suffix.lower() in _DOCUMENTS
-        )
+    def survey(self) -> Partial[Amendment]:
+        documents = tuple(path for path in self._files if path.suffix.lower() in _DOCUMENTS)
+        opened = tuple(Opening(path, self._root).survey() for path in documents)
         titled = tuple(
             paper
             for outcome in opened
@@ -40,11 +38,16 @@ class Amendments:
         )
         signed = tuple(Signing(paper).survey() for paper in titled)
         groups = self._groups(tuple(item for outcome in signed for item in outcome.items()))
-        return Result(
+        return Gapped(
             tuple(group[0] for group in groups if self._copies(group)),
             tuple(problem for outcome in opened + signed for problem in outcome.problems())
             + tuple(self._conflict(group) for group in groups if not self._copies(group))
             + self._hollow(titled),
+            tuple(
+                Unopened(path.relative_to(self._root).as_posix(), " ".join(outcome.problems()))
+                for path, outcome in zip(documents, opened, strict=True)
+                if not outcome.items()
+            ),
         )
 
     def _groups(self, found: tuple[Amendment, ...]) -> tuple[tuple[Amendment, ...], ...]:

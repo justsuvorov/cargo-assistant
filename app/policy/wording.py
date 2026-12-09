@@ -12,9 +12,14 @@ from app.policy.schema.profile import Sum, Wording
 
 
 class Choice(Protocol):
-    """Revisions of one clause that answer about a shipment with the clause in force for it."""
+    """Revisions of one clause that answer about a shipment with the clause in force for it,
+    the wordings that the clause is made of and the governing wordings that they supersede."""
 
     def clause(self, shipment: Shipment) -> Clause: ...
+
+    def standing(self, shipment: Shipment) -> tuple[Wording, ...]: ...
+
+    def superseded(self, shipment: Shipment) -> tuple[Wording, ...]: ...
 
 
 @final
@@ -136,13 +141,25 @@ class Editions:
         self._wordings: Final = wordings
 
     def clause(self, shipment: Shipment) -> Clause:
-        standing = tuple(sorted(self._standing(shipment), key=_order))
+        standing = self.standing(shipment)
         if not standing:
             return Absent(self._key)
+        return Gathered(standing)
+
+    def standing(self, shipment: Shipment) -> tuple[Wording, ...]:
+        standing = tuple(sorted(self._standing(shipment), key=_order))
         doubts = (*self._rivals(standing), *self._excess(standing))
         if doubts:
             raise UnreadableError(doubts[0])
-        return Gathered(standing)
+        return standing
+
+    def superseded(self, shipment: Shipment) -> tuple[Wording, ...]:
+        standing = self.standing(shipment)
+        return tuple(
+            wording
+            for wording in self._wordings
+            if wording not in standing and Edition(wording, self._wordings).governs(shipment)
+        )
 
     def _standing(self, shipment: Shipment) -> tuple[Wording, ...]:
         editions = tuple((each, Edition(each, self._wordings)) for each in self._wordings)

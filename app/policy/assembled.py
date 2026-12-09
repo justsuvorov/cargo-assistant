@@ -1,6 +1,6 @@
 from typing import Final, Protocol, final
 
-from app.policy.package import Amendment, Paper
+from app.policy.package import Amendment, Lost, Paper
 
 
 class Extras(Protocol):
@@ -28,23 +28,48 @@ class Listed:
         return self._carriers
 
 
+class Gaps(Protocol):
+    """What could not be settled in a package: problems for the expert and the unread files."""
+
+    def problems(self) -> tuple[str, ...]: ...
+
+    def unread(self) -> tuple[Lost, ...]: ...
+
+
+@final
+class Noted:
+    """Gaps of a package that are already known."""
+
+    __slots__ = ("_problems", "_unread")
+
+    def __init__(self, problems: tuple[str, ...], unread: tuple[Lost, ...]) -> None:
+        self._problems: Final = problems
+        self._unread: Final = unread
+
+    def problems(self) -> tuple[str, ...]:
+        return self._problems
+
+    def unread(self) -> tuple[Lost, ...]:
+        return self._unread
+
+
 @final
 class Assembled:
-    """Package of a policy whose parts are already read, with the problems found on the way."""
+    """Package of a policy whose parts are already read, with the gaps found on the way."""
 
-    __slots__ = ("_amendments", "_extras", "_policy", "_problems")
+    __slots__ = ("_amendments", "_extras", "_gaps", "_policy")
 
     def __init__(
         self,
         policy: Paper,
         amendments: tuple[Amendment, ...],
         extras: Extras,
-        problems: tuple[str, ...],
+        gaps: Gaps,
     ) -> None:
         self._policy: Final = policy
         self._amendments: Final = amendments
         self._extras: Final = extras
-        self._problems: Final = problems
+        self._gaps: Final = gaps
 
     def policy(self) -> Paper:
         return self._policy
@@ -59,4 +84,7 @@ class Assembled:
         return self._extras.carriers()
 
     def problems(self) -> tuple[str, ...]:
-        return self._problems
+        return self._gaps.problems()
+
+    def unread(self) -> tuple[Lost, ...]:
+        return self._gaps.unread()

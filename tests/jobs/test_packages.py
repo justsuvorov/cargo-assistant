@@ -12,7 +12,7 @@ from app.jobs.database import Database
 from app.jobs.models import Base, Policy, PolicyDocument
 from app.jobs.packages import Shelving
 from app.jobs.queue import Queue
-from app.policy.assembled import Assembled, Listed
+from app.policy.assembled import Assembled, Listed, Noted
 from app.policy.papers import Agreement, Opened
 
 
@@ -84,7 +84,7 @@ async def classifies(tmp_path: Path) -> list[tuple[str, str, str, tuple[str, ...
         Opened("ГП.docx", "text"),
         (Agreement(Opened("ДС/ДС 1.docx", "text"), 1, date(2026, 1, 2), ("5",)),),
         Listed((), ()),
-        (),
+        Noted((), ()),
     )
     await shelving.classify(1, package)
     await shelving.classify(1, package)

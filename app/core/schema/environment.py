@@ -38,6 +38,7 @@ class Environment(BaseSettings):
     worker_max_jobs: int = 2
     semantic_threads: int = 0
     semantic_pack_size: PositiveInt = 100
+    itf_pack_chars: PositiveInt = 40000
     worker_poll_interval: float = 1.0
     worker_job_timeout: float = 600.0
     worker_max_attempts: int = 3
