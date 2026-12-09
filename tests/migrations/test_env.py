@@ -2,6 +2,7 @@ import asyncio
 import os
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -233,11 +234,17 @@ def test_keeps_old_policies_apart_without_an_owner_after_upgrade(tmp_path: Path)
     )
 
 
-def test_downgrades_to_the_group_of_access_with_an_empty_value(tmp_path: Path) -> None:
-    url = f"sqlite+aiosqlite:///{tmp_path / 'm.db'}"
-    command.upgrade(configured(url), "head")
-    command.downgrade(configured(url), "0006")
-    with sqlite3.connect(tmp_path / "m.db") as connection:
+def test_downgrades_to_the_group_of_access_with_an_empty_value() -> None:
+    name = f"file:/m{uuid.uuid4().hex}?vfs=memdb"
+    config = configured(
+        make_url(f"sqlite+aiosqlite:///{name}")
+        .update_query_dict({"uri": "true"})
+        .render_as_string()
+        .replace("%", "%%")
+    )
+    with closing(sqlite3.connect(name, uri=True)) as connection:
+        command.upgrade(config, "0007")
+        command.downgrade(config, "0006")
         columns = {row[1] for row in connection.execute("PRAGMA table_info(declarations)")}
     assert_that(
         "access_group" in columns and "owner" not in columns,

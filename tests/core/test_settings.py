@@ -1,6 +1,8 @@
+import os
 import random
 from pathlib import Path
 
+import pytest
 from hamcrest import assert_that, equal_to
 
 from app.core.schema.environment import Environment
@@ -84,8 +86,11 @@ def test_names_the_model_of_the_chosen_provider(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text(
         f"LLM_PROVIDER=anthropic\nANTHROPIC_MODEL={name}\nLLM_MODEL=other\n", encoding="utf-8"
     )
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setattr(os, "environ", {})
+        model = EnvSettings(Environment(str(tmp_path / ".env"))).model()
     assert_that(
-        EnvSettings(Environment(str(tmp_path / ".env"))).model(),
+        model,
         equal_to(name),
         "Model is not taken from the settings of the chosen provider",
     )
