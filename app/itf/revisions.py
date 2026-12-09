@@ -2,6 +2,7 @@ import re
 from itertools import pairwise
 from typing import Final, Protocol, final
 
+from app.itf.quotations import Quotation, Quotations
 from app.itf.schema.change import Change, Changes, Revisions
 from app.llm.errors import MalformedError, UnavailableError
 from app.llm.messages import System, User
@@ -33,8 +34,6 @@ _EXCLUSION: Final = re.compile(r"исключ|утрачива|утратил", 
 _DENIAL: Final = re.compile(r"\b(?:не|нет|нельзя)\b|запрещ|недопуст", re.IGNORECASE)
 _SENTENCE: Final = re.compile(r"(?<=[.!?;])(?<!п\.)(?<!\d\.)\s+|\n", re.IGNORECASE)
 _NUMBER: Final = re.compile(r"\d+(?:\.\d+)*")
-_OPENING: Final = re.compile(r"^((?:[^\n«]*:)?)[^\S\n]*«", re.MULTILINE)
-_MARK: Final = re.compile(r"[«»]")
 
 
 class Findings(Protocol):
@@ -164,8 +163,9 @@ class Asked:
 
 @final
 class Cited:
-    """Findings limited to the points that the amendment names in words; a change of a point
-    that it does not name is thrown out and named in the problems, and its point goes to a
+    """Findings limited to the points that the amendment names in words, together with the
+    subpoints of a named point, whose place in its quotation Checked confirms; a change of a
+    point that it does not name is thrown out and named in the problems, and its point goes to a
     person, since the reference may be written in a way that the code does not know."""
 
     __slots__ = ("_evidence", "_findings", "_label")
@@ -202,22 +202,26 @@ class Cited:
         return tuple(change for change in self._findings.changes() if not self._named(change.point))
 
     def _named(self, point: str) -> bool:
-        return self._evidence.names(point)
+        number = point
+        while number:
+            if self._evidence.names(number):
+                return True
+            number = number.rpartition(".")[0]
+        return False
 
 
 @final
 class Checked:
     """Findings without a change that the text of the amendment does not ground: a new wording
-    is the whole of a «…» quotation that opens a line or follows the colon of its directive,
-    and ends at its closing mark or at the directive of the next quotation; the directive, on
-    the same line or the line above, names this point alone or ends with it a chain of a point
-    and its subpoint, as when a point is supplemented with a subpoint; a subpoint of that
-    point is also the part of the quotation from the line its number opens to the line of the
-    next subpoint. An exclusion is a quote that names the point and excludes it, from a
-    sentence that holds no number but the point and no denial or ban, so
-    that a date, a sum or the number of an item of the amendment beside the point also leaves
-    it to a person. Anything less certain goes to a person, as do a change thrown out and a
-    change of some words inside a point, since the old wording may no longer hold."""
+    is the whole of a part of a quotation of the amendment whose directive names this point
+    alone or ends with it a chain of a point and its subpoint, as when a point is supplemented
+    with a subpoint; the point gets the text before its first subpoint, empty when the quotation
+    opens with a subpoint, and each subpoint the text from the line its number opens to the line
+    of the next subpoint. An exclusion is a quote that names the point and excludes it, from a
+    sentence that holds no number but the point and no denial or ban, so that a date, a sum or
+    the number of an item of the amendment beside the point also leaves it to a person. Anything
+    less certain goes to a person, as do a change thrown out and a change of some words inside
+    a point, since the old wording may no longer hold."""
 
     __slots__ = ("_findings", "_label", "_quotations", "_text")
 
@@ -225,7 +229,10 @@ class Checked:
         self._findings: Final = findings
         self._text: Final = text
         self._label: Final = label
-        self._quotations: Final = self._quoted()
+        self._quotations: Final = tuple(
+            (self._target(directive), quotation)
+            for directive, quotation in Quotations(text).quotations()
+        )
 
     def changes(self) -> tuple[Change, ...]:
         return tuple(change for change in self._findings.changes() if not self._faults(change))
@@ -257,6 +264,10 @@ class Checked:
         )
 
     def _misplaced(self, change: Change) -> tuple[str, ...]:
+        if not change.text.strip() and any(
+            not wording.strip() for wording in self._wordings(change.point)
+        ):
+            return ()
         if not Original(self._text).quotes(change.text):
             return self._lost(change)
         if any(
@@ -270,35 +281,14 @@ class Checked:
         )
 
     def _wordings(self, point: str) -> tuple[str, ...]:
-        return tuple(self._part(point, target, quotation) for target, quotation in self._quotations)
+        wordings = []
+        for target, quotation in self._quotations:
+            for named, part in Quotation(target, quotation).parts():
+                if named == point:
+                    wordings.append(part)
+        return tuple(wordings)
 
-    def _quoted(self) -> tuple[tuple[str, str], ...]:
-        quotations = []
-        position = 0
-        while opening := _OPENING.search(self._text, position):
-            position = self._closing(opening.end())
-            quotations.append((self._target(opening), self._text[opening.end() : position]))
-        return tuple(quotations)
-
-    def _closing(self, start: int) -> int:
-        depth = 1
-        boundary = self._next(start)
-        for mark in _MARK.finditer(self._text, start, boundary):
-            depth += 1 if mark.group() == "«" else -1
-            if not depth:
-                return mark.start()
-        return boundary
-
-    def _next(self, start: int) -> int:
-        opening = _OPENING.search(self._text, start)
-        if not opening:
-            return len(self._text)
-        if opening.group(1):
-            return opening.start()
-        return max(start, self._text[: opening.start()].rstrip().rfind("\n") + 1)
-
-    def _target(self, opening: re.Match[str]) -> str:
-        directive = self._directive(opening)
+    def _target(self, directive: str) -> str:
         named: tuple[str, ...] = tuple(
             dict.fromkeys(
                 number for number in _NUMBER.findall(directive) if Original(directive).names(number)
@@ -307,26 +297,6 @@ class Checked:
         if named and all(later.startswith(f"{earlier}.") for earlier, later in pairwise(named)):
             return named[-1]
         return ""
-
-    def _directive(self, opening: re.Match[str]) -> str:
-        if re.search(r"\w", opening.group(1)):
-            return opening.group(1)
-        return next(
-            (line for line in reversed(self._text[: opening.start()].splitlines()) if line.strip()),
-            "",
-        )
-
-    def _part(self, point: str, target: str, quotation: str) -> str:
-        if point == target:
-            return quotation
-        if not point.startswith(f"{target}."):
-            return ""
-        part = re.search(
-            rf"^[^\S\n]*{re.escape(point)}\.?\s.*?(?=^[^\S\n]*{re.escape(target)}\.\d|\Z)",
-            quotation,
-            re.MULTILINE | re.DOTALL,
-        )
-        return part.group() if part else ""
 
     def _lost(self, change: Change) -> tuple[str, ...]:
         return (

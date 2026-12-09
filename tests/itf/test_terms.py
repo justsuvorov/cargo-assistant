@@ -231,8 +231,8 @@ def test_asks_the_model_again_about_an_amendment_beyond_the_size_of_a_request() 
 
 def test_asks_again_in_halves_about_a_pack_whose_answer_is_cut() -> None:
     texts = (
-        "Пункт 13 Полиса принять в следующей редакции:\n«13. Пятое»",
-        "Пункт 14 Полиса принять в следующей редакции:\n«14. Шестое»",
+        "Изложить пункт 13 в редакции:\n«13. Пятое»",
+        "Изложить пункт 14 в редакции:\n«14. Шестое»",
     )
     model = _Cut(
         FakeModel(
@@ -261,8 +261,8 @@ def test_asks_again_in_halves_about_a_pack_whose_answer_is_cut() -> None:
 
 def test_asks_again_in_halves_when_the_model_spends_the_limit_on_reasoning() -> None:
     texts = (
-        "Пункт 13 Полиса принять в следующей редакции:\n«13. Пятое»",
-        "Пункт 14 Полиса принять в следующей редакции:\n«14. Шестое»",
+        "Изложить пункт 13 в редакции:\n«13. Пятое»",
+        "Изложить пункт 14 в редакции:\n«14. Шестое»",
     )
     terms = Revising(
         _package(_agreement(5, texts[0]), _agreement(6, texts[1])),
@@ -288,6 +288,102 @@ def test_asks_again_in_halves_when_the_model_spends_the_limit_on_reasoning() -> 
         (terms.clause("13").reference(), terms.clause("14").reference()),
         equal_to(("ДС 5 п. 13", "ДС 6 п. 14")),
         "Terms do not ask again in halves when the model spends the limit on reasoning",
+    )
+
+
+def test_reads_typical_amendments_without_the_model() -> None:
+    model = FakeModel({})
+    numbers = range(1, random.randint(3, 20))
+    terms = Revising(
+        _package(
+            *(
+                _agreement(
+                    number,
+                    "Пункт 14 (Безусловная франшиза) Полиса принять в следующей редакции:\n"
+                    f"«14. Франшиза {number}»",
+                    date(2025, 6, number),
+                )
+                for number in numbers
+            )
+        ),
+        model,
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        (model.count(), terms.clause("14").reference(), terms.clause("14").text()),
+        equal_to((0, f"ДС {numbers[-1]} п. 14", f"14. Франшиза {numbers[-1]}")),
+        "Terms do not read typical amendments without the model",
+    )
+
+
+def test_replaces_a_subpoint_of_a_point_that_a_typical_amendment_worded_anew() -> None:
+    model = FakeModel({})
+    terms = Revising(
+        _package(
+            _agreement(
+                1,
+                "Пункт 13 Полиса принять в следующей редакции:\n"
+                "«13. Новые условия:\n13.1. Первое\n13.2. Второе»",
+            ),
+            _agreement(
+                2,
+                "Подпункт 13.2 Полиса принять в следующей редакции:\n«13.2. Третье»",
+                date(2025, 6, 2),
+            ),
+        ),
+        model,
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        (model.count(), terms.clause("13").text()),
+        equal_to((0, "13. Новые условия:\n13.1. Первое\n13.2. Третье")),
+        "Terms do not let a later amendment replace a subpoint of a point worded anew",
+    )
+
+
+def test_takes_the_subpoints_that_the_model_finds_under_a_point_worded_anew() -> None:
+    terms = Revising(
+        _package(
+            _agreement(5, "Изложить пункт 13 в редакции:\n«13. Новые условия:\n13.1. Первое»")
+        ),
+        FakeModel(
+            {
+                "itf.amendments.5": _answer(
+                    ("13", "wording", "13. Новые условия:"), ("13.1", "wording", "13.1. Первое")
+                )
+            }
+        ),
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        tuple(wording.source for wording in terms.standing("13")),
+        equal_to(("ДС 5 п. 13", "ДС 5 п. 13.1")),
+        "Terms do not take the subpoints that the model finds under a point worded anew",
+    )
+
+
+def test_asks_the_model_only_about_amendments_that_code_does_not_read() -> None:
+    model = FakeModel({"itf.amendments.6": _answer(("13", "wording", "13. Шестое"))})
+    terms = Revising(
+        _package(
+            _agreement(5, "Пункт 14 Полиса принять в следующей редакции:\n«14. Пятое»"),
+            _agreement(6, "Изложить пункт 13 в редакции:\n«13. Шестое»"),
+        ),
+        model,
+        date(2025, 7, 1),
+        100_000,
+    ).terms()
+    assert_that(
+        (
+            model.count(),
+            terms.clause("13").reference(),
+            terms.clause("14").reference(),
+        ),
+        equal_to((1, "ДС 6 п. 13", "ДС 5 п. 14")),
+        "Terms do not ask the model only about amendments that code does not read",
     )
 
 
